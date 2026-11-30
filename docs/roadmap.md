@@ -25,7 +25,7 @@
 - ✋ homelab-dns reinstall, now (1.0.1): on the Mac, `~/development/private/Laptop-MacOs`: `sudo homelab-dns/install.sh`, then `homelab-dns/homelab-dns.sh --version` shows `homelab-dns 1.0.1`. Why: the installed copy (2026-11-05) misses the stop-flag fix from 2026-11-06.
 - ✋ Before the itet-ifa-comp01 baseline: on the Mac (any folder) `ssh-add` the ETH server key (`~/.ssh/keys/eth/<user>.4la.ethServers`). Why: the key isn't in the agent, so every connect gets `Permission denied (publickey)`.
 - ✋ xxhc 3.2.2 live check: in a new Ghostty tab, `xxhc itet-ifa-comp01` (or root6); the remote greeting must show `Terminal: ghostty 1.4.0`, no tar warnings, no xxh "First time…" lines, and no `timeout` box on exit. Why: the Terminal line fix could only be tested against the Mac's fastfetch, not on Linux.
-- ✋ mac-outdated 1.8.0 hint wrap, next `--install`: on the Mac, `~/development/private/Laptop-MacOs`: `mac-outdated --install` in a narrow Ghostty window; `Apps to open` and `By hand` show each hint on its own line, no word split. Why: needs admin, not run by Claude.
+- ✋ mac-outdated 1.8.0/1.9.0, next `--install`: on the Mac, `~/development/private/Laptop-MacOs`: `mac-outdated --install` in a narrow Ghostty window; `Apps to open` and `By hand` show each hint on its own line, no word split; Docker `waiting for Jamf`, Teams and OneDrive `waiting for Microsoft AutoUpdate`; summary `1 TO OPEN · 3 waiting`. Why: needs admin, not run by Claude.
 - ✋ backdrop-wallpaper, display and wake: plug a display in (new photo within ~2 s) and out (same photo, rescaled); sleep the Mac past 10 min and wake it (new photo after unlock). Why: needs hardware and sleep, not testable here.
 
 ## Done
@@ -43,3 +43,4 @@
 - ✅ mac-outdated: badges and section bars, both modes, 1.7.0 → [specs/archive/mac-outdated-badges.md](specs/archive/mac-outdated-badges.md)
 - ✅ mac-outdated: Summary bar tinted by outcome, By hand bar yellow, no comma after INSTALLED, 1.7.1–1.7.2
 - ✅ mac-outdated: app hint on its own line when the row is too wide, 1.8.0 → [specs/archive/mac-outdated-hint-wrap.md](specs/archive/mac-outdated-hint-wrap.md)
+- ✅ mac-outdated: "waiting for Microsoft AutoUpdate / Jamf" for apps a managed channel updates, 1.9.0 → [specs/archive/mac-outdated-waiting-apps.md](specs/archive/mac-outdated-waiting-apps.md)

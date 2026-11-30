@@ -86,6 +86,12 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
   - outdated casks with `auto_updates` (not counted on the brew line)
   - outdated apps from the self-updating list, from any source
   - outdated self-updating and managed apps found by the `Self-updating apps` check (see below)
+- Waiting apps: an app that would be listed there, but Microsoft AutoUpdate or Jamf updates it, gets a dim `waiting for Microsoft AutoUpdate` / `waiting for Jamf` after its row, below the others. Counted apart: progress `N to open · M waiting` (only waiting: dim `M waiting`), header `Open to update · N to open · M waiting`, summary row `waiting M  Microsoft AutoUpdate or Jamf updates them`; not in `total`, exit code unchanged.
+
+  | Channel (first match) | Test |
+  |---|---|
+  | Microsoft AutoUpdate | the app's path is in `Applications` of `~/Library/Preferences/com.microsoft.autoupdate2.plist` |
+  | Jamf | `/var/log/jamf.log` has `Installing <PackageFileName>...` of the app's receipt (`/var/db/receipts/<bundle id>.plist`), or `Executing Policy Auto-update <app name>` |
 - `not checkable (no upstream source): …` (dim) names the self-updating and managed apps without a cask; current ones are not named; shown also when nothing is outdated (then without the "Open to update" header).
 - Outdated casks are checked against the real app (`CFBundleShortVersionString` in `/Applications` or `~/Applications`):
 
@@ -212,6 +218,7 @@ Run it as your own user, never with sudo: `--install` asks for the password itse
 | Result | When | Summary |
 |---|---|---|
 | `N to open` (yellow) | N apps listed under By hand | `total … · N to open`, exit unchanged |
+| `N to open · M waiting`, `M waiting` (dim) | M apps Microsoft AutoUpdate or Jamf updates, listed last with `waiting for …` (also under By hand) | `total … · M waiting`, exit unchanged |
 | `up to date` | nothing to open | counts as up to date |
 | `check failed (brew not installed)`, `check failed (jq not found: brew install jq)` | no brew or jq | counts as failed, exit 1 |
 
