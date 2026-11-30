@@ -27,6 +27,7 @@ export MAC_OUTDATED_SOFTWAREUPDATE="$BIN/softwareupdate"
 export MAC_OUTDATED_APP_DIRS="$APPS"
 export MAC_OUTDATED_BOOTTIME=1700000000
 export COLUMNS=500
+export MAC_OUTDATED_MAU_PREFS="$WORK/mau.plist" MAC_OUTDATED_JAMF_LOG="$WORK/jamf.log" MAC_OUTDATED_RECEIPTS="$WORK/receipts"
 export REPO="$WORK/repo"
 export MAC_OUTDATED_REPO="$REPO"
 mkdir -p "$REPO"
@@ -821,6 +822,67 @@ rm -rf "$FIX/brew-cache"
 cask_like signal Signal 8.36.0
 run
 check "self, no cache: brew info by app name" has "$(sed -n '/Open to update · /,/Summary/p' <<< "$out")" "Signal 8.35.0 → 8.36.0"
+
+# ── waiting: apps Microsoft AutoUpdate or Jamf update ───────────────────────
+WAIT_CASKS=$(jq '.casks += {
+  "docker-desktop": {"version": "4.100.1", "auto_updates": true, "raw_artifacts": [[":app", ["Docker.app"]]]},
+  "microsoft-teams": {"version": "2.0", "auto_updates": true, "raw_artifacts": [[":app", ["Microsoft Teams.app"]]]},
+  "onedrive": {"version": "2.0", "auto_updates": true, "raw_artifacts": [[":app", ["OneDrive.app"]]]},
+  "obsidian": {"version": "2.0", "auto_updates": true, "raw_artifacts": [[":app", ["Obsidian.app"]]]}
+}' <<< "$SELF_CASKS")
+# receipt <bundle id> <pkg file name>
+receipt() {
+  mkdir -p "$MAC_OUTDATED_RECEIPTS"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>PackageFileName</key><string>%s</string></dict></plist>\n' "$2" > "$MAC_OUTDATED_RECEIPTS/$1.plist"
+}
+# wait_setup: Signal and Windows App to open; Docker (Jamf install), Teams (MAU and Jamf), OneDrive (MAU), Obsidian (Jamf auto-update policy) waiting
+wait_setup() {
+  cask_cache "$WAIT_CASKS"
+  make_app Signal org.whispersystems.signal-desktop 8.35.0
+  make_app "Windows App" com.microsoft.rdc.macos 11.4.4
+  make_app Docker com.docker.docker 4.99.0
+  make_app "Microsoft Teams" com.microsoft.teams2 1.0
+  make_app OneDrive com.microsoft.OneDrive 1.0
+  make_app Obsidian md.obsidian 1.0
+  rm -rf "$MAC_OUTDATED_RECEIPTS"
+  receipt com.docker.docker DockerARM-4.99.0.pkg
+  receipt com.microsoft.teams2 Microsoft_Teams_1.0.pkg
+  printf '%s\n' "Fri Nov 20 10:01:41 host jamf[1]: Installing DockerARM-4.99.0.pkg..." \
+    "Mon Nov 09 09:31:21 host jamf[2]: Installing Microsoft_Teams_1.0.pkg..." \
+    "Mon Nov 16 09:08:31 host jamf[3]: Executing Policy Auto-update Obsidian" > "$MAC_OUTDATED_JAMF_LOG"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Applications</key><dict>
+<key>%s/Microsoft Teams.app</key><dict><key>Application ID</key><string>TEAMS10</string></dict>
+<key>%s/OneDrive.app</key><dict><key>Application ID</key><string>ONDR18</string></dict>
+</dict></dict></plist>\n' "$APPS" "$APPS" > "$MAC_OUTDATED_MAU_PREFS"
+}
+wait_clear() { rm -rf "$MAC_OUTDATED_RECEIPTS" "$MAC_OUTDATED_JAMF_LOG" "$MAC_OUTDATED_MAU_PREFS"; }
+fixtures_outdated; wait_setup; wait_clear
+run
+base_total=$(grep -oE '^ total [0-9]+' <<< "$out" | grep -oE '[0-9]+$')
+base_rc=$rc
+check "wait: no channel files, all six to open" has "$out" "^ Self-updating apps \\.+ 6 to open$"
+fixtures_outdated; wait_setup
+run
+open_block=$(sed -n '/Open to update · /,/Summary/p' <<< "$out")
+check "wait: progress splits to open and waiting" has "$out" "^ Self-updating apps \\.+ 2 to open · 4 waiting$"
+check "wait: section header counts" has "$out" "Open to update · 3 to open · 4 waiting"
+check "wait: Jamf install" has "$open_block" "Docker 4\\.99\\.0 → 4\\.100\\.1 waiting for Jamf$"
+check "wait: MAU and Jamf, MAU wins" has "$open_block" "Microsoft Teams 1\\.0 → 2\\.0 waiting for Microsoft AutoUpdate$"
+check "wait: MAU" has "$open_block" "OneDrive 1\\.0 → 2\\.0 waiting for Microsoft AutoUpdate$"
+check "wait: Jamf auto-update policy" has "$open_block" "Obsidian 1\\.0 → 2\\.0 waiting for Jamf$"
+check "wait: no channel stays to open" has "$open_block" "Signal 8\\.35\\.0 → 8\\.36\\.0$"
+check "wait: waiting rows after the ones to open" equals "$(grep -oE '^ (Signal|Windows App|Docker|Microsoft Teams|Obsidian|OneDrive) ' <<< "$open_block" | sed 's/^ //; s/ $//' | tr '\n' ,)" "Signal,Windows App,Docker,Microsoft Teams,Obsidian,OneDrive,"
+check "wait: summary open row without them" has "$out" "^ open to update 3 open the app \\(updates on start\\)$"
+check "wait: summary waiting row" has "$out" "^ waiting 4 Microsoft AutoUpdate or Jamf updates them$"
+check "wait: not in the total" has "$out" "^ total $((base_total - 4)) "
+check "wait: exit code unchanged" equals "$rc" "$base_rc"
+MAC_OUTDATED_COLOR=always run
+check "wait: hint dim" grep -q $'\033\\[2mwaiting for Jamf' "$WORK/out"
+check "wait: progress waiting part dim" grep -q $'\033\\[1;30;43m 2 TO OPEN \033\\[0m\033\\[2m · 4 waiting' "$WORK/out"
+rm -rf "$APPS/Signal.app" "$APPS/Windows App.app"
+run
+check "wait: only waiting, progress dim count" has "$out" "^ Self-updating apps \\.+ 4 waiting$"
+wait_clear
 
 # ── xxh remote binaries: VERSIONS of each store vs GitHub's latest release ──
 fixtures_outdated
@@ -1770,6 +1832,23 @@ check "wrap: Apps to open counts the step indent" contains "$(sed -n '/Apps to o
 check "wrap: By hand still fits on one line" has "$(sed -n '/By hand/,$p' <<< "$plain_out")" '^  KeePassXC +2\.7\.9 → 2\.8\.0 +brew install --cask --force keepassxc$'
 COLUMNS=40 run --install
 check "wrap: plain output never wraps" contains "$(cat "$WORK/out")" "  KeePassXC 2.7.9 → 2.8.0: brew install --cask --force keepassxc"
+
+fixtures_outdated; admin_setup admin 20; wait_setup
+run --install
+hand_block=$(sed -n '/By hand/,$p' "$WORK/out")
+check "wait install: step result" has "$out" "^ Apps to open \\.+ 4 to open · 4 waiting$"
+check "wait install: summary row" has "$(sed -n '/Summary/,/By hand/p' <<< "$out")" "^ Apps to open 4 to open · 4 waiting$"
+check "wait install: total" has "$out" "^ total .* · 4 to open · 4 waiting$"
+check "wait install: by hand, MAU" contains "$hand_block" "  Microsoft Teams 1.0 → 2.0: waiting for Microsoft AutoUpdate"
+check "wait install: by hand, Jamf" contains "$hand_block" "  Docker 4.99.0 → 4.100.1: waiting for Jamf"
+check "wait install: by hand, to open unchanged" contains "$hand_block" "  Signal 8.35.0 → 8.36.0: open the app, it updates itself"
+MAC_OUTDATED_COLOR=always run --install
+check "wait install: summary badge then dim waiting" grep -qE $'Apps to open +\033\\[1;30;43m 4 TO OPEN \033\\[0m\033\\[2m · 4 waiting' "$WORK/out"
+check "wait install: summary bar green" grep -qF "$(printf '\033[1;97;48;5;237m\033[1;30;42m %-57s\033[0m' Summary)" "$WORK/out"
+rm -rf "$APPS"/{Signal,"Windows App",Fork,KeePassXC,"Microsoft Word"}.app
+run --install
+check "wait install: only waiting, dim result" has "$out" "^ Apps to open \\.+ 4 waiting$"
+wait_clear
 
 fixtures_outdated; admin_setup admin 20
 jq '.casks += [{name: "discord", installed_versions: ["0.0.389"], current_version: "0.0.421", pinned: false}]' "$FIXTURES/brew-outdated.json" > "$FIX/brew-outdated.json"

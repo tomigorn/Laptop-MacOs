@@ -12,6 +12,9 @@ SOFTWAREUPDATE=/usr/sbin/softwareupdate
 MAS=/opt/homebrew/bin/mas
 MAS_CELLAR=/opt/homebrew/Cellar/mas/
 SELFSERVICE_CACHE="$HOME/Library/Application Support/com.jamfsoftware.selfservice.mac/CocoaAppCD.storedata"
+MAU_PREFS="$HOME/Library/Preferences/com.microsoft.autoupdate2.plist"
+JAMF_LOG=/var/log/jamf.log
+RECEIPTS=/var/db/receipts
 STDIN_TTY=""
 BOOTTIME=""
 APP_DIRS=/Applications:$HOME/Applications
@@ -33,6 +36,9 @@ if [ "${MAC_OUTDATED_TEST:-}" = 1 ]; then  # the tests point these at stubs; nev
   BOOTTIME=${MAC_OUTDATED_BOOTTIME:-}
   APP_DIRS=${MAC_OUTDATED_APP_DIRS:-$APP_DIRS}
   SELFSERVICE_CACHE=${MAC_OUTDATED_SELFSERVICE_CACHE:-$SELFSERVICE_CACHE}
+  MAU_PREFS=${MAC_OUTDATED_MAU_PREFS:-$MAU_PREFS}
+  JAMF_LOG=${MAC_OUTDATED_JAMF_LOG:-$JAMF_LOG}
+  RECEIPTS=${MAC_OUTDATED_RECEIPTS:-$RECEIPTS}
   REPO_ROOT=${MAC_OUTDATED_REPO:-$REPO_ROOT}
 fi
 STAMP="$HOME/.local/state/mac-outdated/last-check"
@@ -96,7 +102,11 @@ clean_fields() {  # clean_fields <field>...: into CLEAN, "|" as "/", control cha
   CLEAN=()
   for f in "$@"; do f=${f//|//}; CLEAN+=("${f//[[:cntrl:]]/}"); done
 }
-item() { local CLEAN; clean_fields "$@"; set -- "${CLEAN[@]}"; printf '%s|%s|%s|%s|%s%s\n' "$1" "$2" "$3" "$4" "${5:-}" "${6:+|$6}"; }
+item() {  # an "open" item of an app Microsoft AutoUpdate or Jamf updates becomes "wait:<channel>"
+  local CLEAN ch
+  if [ "${5:-}" = open ] && ch=$(app_channel "$2") && [ -n "$ch" ]; then set -- "$1" "$2" "$3" "$4" "wait:$ch" "${@:6}"; fi
+  clean_fields "$@"; set -- "${CLEAN[@]}"; printf '%s|%s|%s|%s|%s%s\n' "$1" "$2" "$3" "$4" "${5:-}" "${6:+|$6}"
+}
 # note <src> <text> [short result] [kind: ? unknown, – skipped, + by hand, i info only] [summary hint]: without a short result the note gets a section
 note() { local CLEAN; clean_fields "$@"; set -- "${CLEAN[@]}"; printf '%s|%s|%s||%s|%s\n' "$1" "${3:-}" "${4:-}" "$2" "${5:-}"; }
 check_failed() { note "$1" "$2" "check failed" "!" "check failed"; }  # check_failed <src> <text>: the source could not be checked
@@ -130,8 +140,8 @@ progress_start() {  # progress_start <label>: dots to a fixed column, the result
   [ "$dots" -ge 2 ] || dots=2
   printf '  %s %s ' "$1" "$(printf '.%.0s' $(seq "$dots"))"
 }
-row() {  # row <name> <installed> <latest> <name width> <version width> [tag]
-  printf '    %s %s  →  %s%s\n' "$(c 1 "$(printf '%-*s' "$4" "$1")")" "$(c 2 "$(printf '%-*s' "$5" "$2")")" "$(c '1;33' "$3")" "${6:+  $(c 33 "$6")}"
+row() {  # row <name> <installed> <latest> <name width> <version width> [tag] [tag colour, default yellow]
+  printf '    %s %s  →  %s%s\n' "$(c 1 "$(printf '%-*s' "$4" "$1")")" "$(c 2 "$(printf '%-*s' "$5" "$2")")" "$(c '1;33' "$3")" "${6:+  $(c "${7:-33}" "$6")}"
 }
 summary_row() {  # summary_row <label> <count> <hint> [count colour, default yellow]
   printf '  %-28s%s%s   %s\n' "$1" "$(printf '%*s' $((4 - ${#2})) '')" "$(c "${4:-33}" "$2")" "$(c 2 "$3")"
@@ -186,6 +196,21 @@ find_app() {
   done < <(all_apps)
   return 1
 }
+app_channel() {  # app_channel <app name>: "Microsoft AutoUpdate" when registered there, else "Jamf" when Jamf installed or auto-updates it, else nothing
+  local app id pkg line
+  app=$(find_app "$1") || return 0
+  if [ -r "$MAU_PREFS" ] && plutil -extract Applications json -o - "$MAU_PREFS" 2>/dev/null | jq -e --arg p "$app" 'has($p)' >/dev/null 2>&1; then
+    echo "Microsoft AutoUpdate"; return 0
+  fi
+  [ -r "$JAMF_LOG" ] || return 0
+  id=$(plist_get "$app/Contents/Info.plist" CFBundleIdentifier)
+  pkg=$([ -z "$id" ] || plist_get "$RECEIPTS/$id.plist" PackageFileName)
+  if [ -n "$pkg" ] && grep -qF "Installing $pkg..." "$JAMF_LOG"; then echo Jamf; return 0; fi
+  while IFS= read -r line; do
+    case $line in *"Executing Policy Auto-update $1"|*"Executing Policy Auto-update $1 "*) echo Jamf; return 0 ;; esac
+  done < <(grep -F "Executing Policy Auto-update $1" "$JAMF_LOG")
+}
+is_waiting() { [[ $1 == wait:* ]]; }  # is_waiting <extra>
 is_self_updating() {
   local s
   for s in "${SELF_UPDATING[@]}"; do [ "$s" = "$1" ] && return 0; done
@@ -817,17 +842,24 @@ mark_self_updating() {  # mark_self_updating <lines>: items of SELF_UPDATING app
     fi
   done <<< "$1"
 }
-open_to_update() {  # open_to_update <open items> <info notes without a section>: outdated self-updating apps, then the info lines
-  local items=$1 s name inst latest extra hint nw=24 vw=1 n
+open_to_update() {  # open_to_update <open and waiting items> <info notes without a section>: outdated self-updating apps, the waiting ones last, then the info lines
+  local items=$1 s name inst latest extra hint nw=24 vw=1 n no nwait
   if [ -n "$items" ]; then
-    n=$(grep -c . <<< "$items")
+    no=$(grep -c '|open$' <<< "$items") nwait=$(grep -c '|wait:' <<< "$items")
+    n=$no
+    [ "$nwait" -eq 0 ] || { n="$no to open · $nwait waiting"; [ "$no" -gt 0 ] || n="$nwait waiting"; }
     section "Open to update" "$n"
-    printf '  %s\n' "$(c 33 "These apps update themselves on start: open them by hand.")"
+    [ "$no" -eq 0 ] || printf '  %s\n' "$(c 33 "These apps update themselves on start: open them by hand.")"
     while IFS='|' read -r s name inst latest extra hint; do
       [ "${#name}" -le "$nw" ] || nw=${#name}
       [ "${#inst}" -le "$vw" ] || vw=${#inst}
     done <<< "$items"
-    while IFS='|' read -r s name inst latest extra hint; do row "$name" "$inst" "$latest" "$nw" "$vw"; done <<< "$items"
+    while IFS='|' read -r s name inst latest extra hint; do
+      [ "$extra" = open ] && row "$name" "$inst" "$latest" "$nw" "$vw"
+    done <<< "$items"
+    while IFS='|' read -r s name inst latest extra hint; do
+      is_waiting "$extra" && row "$name" "$inst" "$latest" "$nw" "$vw" "waiting for ${extra#wait:}" 2
+    done <<< "$items"
   elif [ -n "$2" ]; then
     printf '\n'
   fi
@@ -837,14 +869,15 @@ open_to_update() {  # open_to_update <open items> <info notes without a section>
 }
 
 # ── check mode ───────────────────────────────────────────────────────────────
-declare -A N_ITEMS N_HAND N_OPEN N_INFO N_NOTES N_FAILED N_LIST SHORT KIND SHINT HHINT
+declare -A N_ITEMS N_HAND N_OPEN N_WAIT N_INFO N_NOTES N_FAILED N_LIST SHORT KIND SHINT HHINT
 
 analyze() {  # analyze <src> <lines>: fills the counters and the short result of the first note that has one
   local src=$1 s name inst latest extra hint
-  N_ITEMS[$src]=0 N_HAND[$src]=0 N_OPEN[$src]=0 N_INFO[$src]=0 N_NOTES[$src]=0 N_FAILED[$src]=0 N_LIST[$src]=0 SHORT[$src]="" KIND[$src]="" SHINT[$src]="" HHINT[$src]=""
+  N_ITEMS[$src]=0 N_HAND[$src]=0 N_OPEN[$src]=0 N_WAIT[$src]=0 N_INFO[$src]=0 N_NOTES[$src]=0 N_FAILED[$src]=0 N_LIST[$src]=0 SHORT[$src]="" KIND[$src]="" SHINT[$src]="" HHINT[$src]=""
   while IFS='|' read -r s name inst latest extra hint; do
     [ -n "$s" ] || continue
     if [ -n "$latest" ] && [ "$extra" = open ]; then N_OPEN[$src]=$((N_OPEN[$src] + 1)); continue; fi
+    if [ -n "$latest" ] && is_waiting "$extra"; then N_WAIT[$src]=$((N_WAIT[$src] + 1)); continue; fi
     if [ -n "$latest" ]; then N_ITEMS[$src]=$((N_ITEMS[$src] + 1)); continue; fi
     if [ "$inst" = i ]; then N_INFO[$src]=$((N_INFO[$src] + 1)); continue; fi
     if [ "$inst" = l ]; then N_LIST[$src]=$((N_LIST[$src] + 1)); continue; fi
@@ -861,7 +894,9 @@ analyze() {  # analyze <src> <lines>: fills the counters and the short result of
 result_text() {  # result_text <src>: the coloured short result for the progress line
   local src=$1
   if [ "${N_ITEMS[$src]}" -gt 0 ] || [ "${N_HAND[$src]}" -gt 0 ]; then badge 43 "$(counts_text "$src")"
-  elif [ "${N_OPEN[$src]}" -gt 0 ] && [[ $MANUAL_SOURCES == *" $src "* ]]; then badge 43 "${N_OPEN[$src]} to open"
+  elif [ "${N_OPEN[$src]}" -gt 0 ] && [[ $MANUAL_SOURCES == *" $src "* ]]; then
+    badge 43 "${N_OPEN[$src]} to open"; [ "${N_WAIT[$src]}" -eq 0 ] || c 2 " · ${N_WAIT[$src]} waiting"
+  elif [ "${N_WAIT[$src]}" -gt 0 ] && [[ $MANUAL_SOURCES == *" $src "* ]]; then c 2 "${N_WAIT[$src]} waiting"
   elif [ -n "${SHORT[$src]}" ]; then
     case ${KIND[$src]} in
       "!") badge 41 "${SHORT[$src]}" ;;
@@ -883,7 +918,7 @@ counts_text() {  # counts_text <src>: "N outdated · M by hand"
 detail_section() {  # detail_section <src> <lines>
   local src=$1 block=$2 s name inst latest extra hint n=0 nw=24 vw=1 tag group
   while IFS='|' read -r s name inst latest extra hint; do
-    [ -n "$latest" ] && [ "$extra" != open ] || continue
+    [[ -n $latest && $extra != open && $extra != wait:* ]] || continue
     [ "${#name}" -le "$nw" ] || nw=${#name}
     [ "${#inst}" -le "$vw" ] || vw=${#inst}
   done <<< "$block"
@@ -897,7 +932,7 @@ detail_section() {  # detail_section <src> <lines>
     fi
     while IFS='|' read -r s name inst latest extra hint; do
       [ -n "$latest" ] || continue
-      [ "$extra" != open ] || continue
+      [[ $extra != open && $extra != wait:* ]] || continue
       [ "$src" != brew ] || [ "$extra" = "$group" ] || continue
       tag=""
       case $src in
@@ -942,15 +977,16 @@ check_mode() {
     printf '%s\n' "$(result_text "$src")"
   done
 
-  local outdated=0 manual=0 installable=0 nfailed=0 nopen=0 n open="" info=""
+  local outdated=0 manual=0 installable=0 nfailed=0 nopen=0 nwait=0 n open="" info=""
   for src in "${SOURCES[@]}"; do
     n=${N_ITEMS[$src]}
     nfailed=$((nfailed + N_FAILED[$src]))
     nopen=$((nopen + N_OPEN[$src]))
+    nwait=$((nwait + N_WAIT[$src]))
     outdated=$((outdated + n + N_HAND[$src] + N_OPEN[$src]))
     manual=$((manual + N_HAND[$src] + N_OPEN[$src]))
     if [[ $MANUAL_SOURCES == *" $src "* ]]; then manual=$((manual + n)); else installable=$((installable + n)); fi
-    open+=$(grep -E '^([^|]*\|){4}open$' <<< "${LINES[$src]}")$'\n'
+    open+=$(grep -E '^([^|]*\|){4}(open|wait:.*)$' <<< "${LINES[$src]}")$'\n'
     if [ "$n" -gt 0 ] || [ "${N_HAND[$src]}" -gt 0 ] || { [ "${N_NOTES[$src]}" -gt 0 ] && [ -z "${SHORT[$src]}" ]; }; then
       detail_section "$src" "${LINES[$src]}"
     else
@@ -971,6 +1007,7 @@ check_mode() {
     [ "${N_HAND[$src]}" -eq 0 ] || summary_row "${LABELS[$src]} by hand" "${N_HAND[$src]}" "${HHINT[$src]}"
   done
   [ "$nopen" -eq 0 ] || summary_row "open to update" "$nopen" "open the app (updates on start)"
+  [ "$nwait" -eq 0 ] || summary_row waiting "$nwait" "Microsoft AutoUpdate or Jamf updates them" 2
   if [ "$outdated" -gt 0 ] || [ "$nfailed" -gt 0 ]; then
     local rest=""
     [ "$outdated" -eq 0 ] || rest="$installable via --install · $manual by hand"
@@ -1178,16 +1215,18 @@ install_open() {  # the Sparkle, no-updater and self-updating checks after the i
       *) c 2 "$text"; echo ;;
     esac
   done <<< "$lines"
-  local apps=()
+  local apps=() waits=() w=0 e
   while IFS='|' read -r s name inst latest action _; do
     [ -n "$latest" ] || continue
+    if is_waiting "$action"; then waits+=("$APP$name$APP$inst$APP$latest${APP}waiting for ${action#wait:}"); w=$((w + 1)); continue; fi
     [ "$action" = open ] && action="open the app, it updates itself"
     apps+=("$APP$name$APP$inst$APP$latest$APP$action")
-    hand_app "$name" "$inst" "$latest" "$action"
     n=$((n + 1))
   done < <(grep -E '^([^|]*\|){3}[^|]' <<< "$lines" | sort -f -t'|' -k2,2)
-  [ "$n" -eq 0 ] || app_lines '' 4 "${apps[@]}"
-  if [ "$n" -gt 0 ]; then STEP_STATUS="open $n"; else STEP_STATUS=uptodate; fi
+  apps+=("${waits[@]}")
+  for e in "${apps[@]}"; do BY_HAND+=("$e"); done
+  [ "${#apps[@]}" -eq 0 ] || app_lines '' 4 "${apps[@]}"
+  if [ "${#apps[@]}" -gt 0 ]; then STEP_STATUS="open $n $w"; else STEP_STATUS=uptodate; fi
 }
 BREW_ROWS_JQ='.formulae[] | select(.pinned | not) | [.name, (.installed_versions[-1] // ""), .current_version] | @tsv'
 TRIED=()  # "<name>\t<installed>\t<latest>" per formula and cask install_brew upgraded
@@ -1415,7 +1454,8 @@ result_word() {  # result_word <result>: a badge for what changed or needs you, 
     "up to date") c 2 "$r" ;;
     staged*) c 32 "$r" ;;
     skipped*|"some updates failed"*|"not verified"*) c 33 "$r" ;;
-    *" to open") badge 43 "$r" ;;
+    *" to open"*) badge 43 "${r%% · *}"; [[ $r != *" · "* ]] || c 2 " · ${r#* · }" ;;
+    *" waiting") c 2 "$r" ;;
     "check failed"*) printf '%s%s' "$(badge 41 "check failed")" "$(c 31 "${r#check failed}")" ;;
     failed*) printf '%s%s' "$(badge 41 failed)" "$(c 31 "${r#failed}")" ;;
     interrupted|"not run") badge 41 "$r" ;;
@@ -1424,10 +1464,10 @@ result_word() {  # result_word <result>: a badge for what changed or needs you, 
 }
 
 install_summary() {
-  local src r word n_inst=0 n_up=0 n_fail=0 n_skip=0 n_int=0 n_not=0 n_open=0 tint='1;30;42'
+  local src r word n_inst=0 n_up=0 n_fail=0 n_skip=0 n_int=0 n_not=0 n_open=0 n_wait=0 tint='1;30;42'
   for src in "${INSTALL_ORDER[@]}"; do
     case ${RESULT[$src]:-not run} in
-      installed*|"up to date"|staged*|skipped*|*" to open") ;;
+      installed*|"up to date"|staged*|skipped*|*" to open"*|*" waiting") ;;
       *) tint='1;30;41' ;;
     esac
   done
@@ -1440,7 +1480,9 @@ install_summary() {
       skipped*) n_skip=$((n_skip + 1)) ;;
       interrupted) n_int=$((n_int + 1)) ;;
       "not run") n_not=$((n_not + 1)) ;;
-      *" to open") n_open=$((n_open + ${r%% *})) ;;
+      *" to open"*|*" waiting")
+        [[ $r != *" to open"* ]] || n_open=$((n_open + ${r%% *}))
+        [[ $r != *" waiting" ]] || { word=${r% waiting}; n_wait=$((n_wait + ${word##* })); } ;;
       *) n_fail=$((n_fail + 1)) ;;
     esac
     printf '  %-26s%s\n' "${LABELS[$src]}" "$(result_word "$r")"
@@ -1454,6 +1496,7 @@ install_summary() {
   [ "$n_int" -eq 0 ] || parts+=("$(c 31 "$n_int interrupted")")
   [ "$n_not" -eq 0 ] || parts+=("$(c 31 "$n_not not run")")
   [ "$n_open" -eq 0 ] || parts+=("$(c 33 "$n_open to open")")
+  [ "$n_wait" -eq 0 ] || parts+=("$(c 2 "$n_wait waiting")")
   local joined=${parts[0]-} i
   for i in "${parts[@]:1}"; do joined+=" · $i"; done
   printf '  %-26s%s\n' total "$joined"
@@ -1498,7 +1541,7 @@ install_mode() {
   echo "  sudo asks again before a step when the last sudo was over a minute ago; the macOS step asks for your sudo password and then the owner password (both your login password)"
   "$SUDO" -v || { c 31 "sudo failed"; echo; exit 2; }
   trap 'INTERRUPTED=1' INT  # the step ends first, then the loop stops from the main shell's own stdout
-  local src rc label word t0 ifd ipid
+  local src rc label word t0 ifd ipid n w
   for src in "${INSTALL_ORDER[@]}"; do
     [ "$INTERRUPTED" -eq 0 ] || install_abort
     label=${LABELS[$src]}
@@ -1526,7 +1569,8 @@ install_mode() {
       restart:*) RESULT[$src]="installed, restart required"; hand "$MACOS_STAGED: restart the Mac when it suits you" ;;
       staged:*) RESULT[$src]="staged, restart required"; hand "$MACOS_STAGED: restart the Mac when it suits you" ;;
       unverified:*) RESULT[$src]="installed (not verified: softwareupdate --list failed)" ;;
-      open\ *:*) RESULT[$src]="${STEP_STATUS#open } to open" ;;
+      open\ *:*) read -r _ n w <<< "$STEP_STATUS"
+        RESULT[$src]="$n to open"; [ "$w" -eq 0 ] || RESULT[$src]+=" · $w waiting"; [ "$n" -gt 0 ] || RESULT[$src]="$w waiting" ;;
       checkfailed:*) RESULT[$src]="check failed ($OPEN_FAILED)"; FAILED=1 ;;
       stilloffered:*) RESULT[$src]="failed (still offered after install: $MACOS_FAILED)"; FAILED=1
         [ -z "$MACOS_STAGED" ] || hand "$MACOS_STAGED: restart the Mac when it suits you" ;;
