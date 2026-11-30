@@ -26,6 +26,7 @@ export MAC_OUTDATED_SUDO="$BIN/sudo"
 export MAC_OUTDATED_SOFTWAREUPDATE="$BIN/softwareupdate"
 export MAC_OUTDATED_APP_DIRS="$APPS"
 export MAC_OUTDATED_BOOTTIME=1700000000
+export COLUMNS=500
 export REPO="$WORK/repo"
 export MAC_OUTDATED_REPO="$REPO"
 mkdir -p "$REPO"
@@ -1762,6 +1763,13 @@ check "open: log has bars as dashes" grep -qx "── By hand" "$(logpath)"
 run --install
 check "open: plain step header as before" has "$(cat "$WORK/out")" "^── Apps to open$"
 check "open: plain app line as before" contains "$(cat "$WORK/out")" "  Fork 2.70.2 → 2.71.1: open the app, it updates itself"
+# widest row: KeePassXC, 64 columns; Apps to open adds the step indent (4) and By hand its own (2)
+COLUMNS=67 MAC_OUTDATED_COLOR=always run --install
+plain_out=$(sed $'s/\033\\[[0-9;]*m//g' "$WORK/out")
+check "wrap: Apps to open counts the step indent" contains "$(sed -n '/Apps to open *$/,/Summary/p' <<< "$plain_out")" $'KeePassXC  2.7.9 → 2.8.0\n        brew install --cask --force keepassxc'
+check "wrap: By hand still fits on one line" has "$(sed -n '/By hand/,$p' <<< "$plain_out")" '^  KeePassXC +2\.7\.9 → 2\.8\.0 +brew install --cask --force keepassxc$'
+COLUMNS=40 run --install
+check "wrap: plain output never wraps" contains "$(cat "$WORK/out")" "  KeePassXC 2.7.9 → 2.8.0: brew install --cask --force keepassxc"
 
 fixtures_outdated; admin_setup admin 20
 jq '.casks += [{name: "discord", installed_versions: ["0.0.389"], current_version: "0.0.421", pinned: false}]' "$FIXTURES/brew-outdated.json" > "$FIX/brew-outdated.json"
@@ -1802,6 +1810,20 @@ result_word() { MAC_OUTDATED_COLOR=$1 NO_COLOR=1 /opt/homebrew/bin/bash -c 'sour
 check "badge: no comma after INSTALLED" equals "$(result_word always "installed, restart required")" "$(printf '\033[1;30;42m INSTALLED \033[0m\033[32m restart required\033[0m')"
 check "badge: plain keeps the comma" equals "$(result_word never "installed, restart required")" "installed, restart required"
 check "badge: bracket reason unchanged" equals "$(result_word always "failed (exit 1)")" "$(printf '\033[1;30;41m FAILED \033[0m\033[31m (exit 1)\033[0m')"
+
+# wrap_rows <columns> [<indent>]: the four apps from a real run through app_lines, colour stripped
+wrap_rows() {
+  COLUMNS=$1 MAC_OUTDATED_COLOR=always /opt/homebrew/bin/bash -c 'source "$1"; setup_color
+    for a in "Docker|4.99.0|4.100.1" "iStat Menus|7.30|7.50.3" "Microsoft Teams|26289.204.5281.6363|26304.1206.5384.1209" "OneDrive|26.212.1029|26.213.1101.0008"; do
+      IFS="|" read -r n i l <<< "$a"; hand_app "$n" "$i" "$l" "open the app, it updates itself"
+    done
+    app_lines "$2" 0 "${BY_HAND[@]}"' _ "$SCRIPT" "${2-  }" | sed $'s/\033\\[[0-9;]*m//g'
+}
+check "wrap: fits, one line per app" equals "$(wrap_rows 93 | sed -n 1p)" "  Docker                       4.99.0 → 4.100.1               open the app, it updates itself"
+check "wrap: exactly the width still fits" equals "$(wrap_rows 93 | wc -l | tr -d ' ')" 4
+check "wrap: one column short, hints below" equals "$(wrap_rows 92 | sed -n 1,2p)" $'  Docker                       4.99.0 → 4.100.1\n      open the app, it updates itself'
+check "wrap: whole block wraps, aligned" equals "$(wrap_rows 80 | sed -n 5,6p)" $'  Microsoft Teams 26289.204.5281.6363 → 26304.1206.5384.1209\n      open the app, it updates itself'
+check "wrap: no trailing spaces" no_match "$(wrap_rows 80)" ' $'
 
 # ── log: version, step times, exit codes, total time ────────────────────────
 logs_dir="$HOME/.local/state/mac-outdated/logs"

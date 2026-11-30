@@ -1186,7 +1186,7 @@ install_open() {  # the Sparkle, no-updater and self-updating checks after the i
     hand_app "$name" "$inst" "$latest" "$action"
     n=$((n + 1))
   done < <(grep -E '^([^|]*\|){3}[^|]' <<< "$lines" | sort -f -t'|' -k2,2)
-  [ "$n" -eq 0 ] || app_lines '' "${apps[@]}"
+  [ "$n" -eq 0 ] || app_lines '' 4 "${apps[@]}"
   if [ "$n" -gt 0 ]; then STEP_STATUS="open $n"; else STEP_STATUS=uptodate; fi
 }
 BREW_ROWS_JQ='.formulae[] | select(.pinned | not) | [.name, (.installed_versions[-1] // ""), .current_version] | @tsv'
@@ -1378,20 +1378,30 @@ BY_HAND=()
 APP=$'\x1f'  # marks a By hand entry as an app version line: <APP>name<APP>installed<APP>latest<APP>hint
 hand() { BY_HAND+=("$1"); }
 hand_app() { BY_HAND+=("$APP$1$APP$2$APP$3$APP$4"); }  # hand_app <name> <installed> <latest> <hint>
-app_lines() {  # app_lines <indent> <entries...>: app entries aligned (colour) or "name old → new: hint" (plain); other entries yellow
-  local ind=$1 e name inst latest hint nw=0 vw=0 lw=0
-  shift
+term_cols() {  # prints the terminal width, nothing when unknown
+  local size
+  if [[ ${COLUMNS:-} =~ ^[0-9]+$ ]]; then echo "$COLUMNS"
+  elif size=$(stty size < /dev/tty 2>/dev/null); then echo "${size#* }"; fi
+}
+app_lines() {  # app_lines <indent> <outer indent width> <entries...>: app entries aligned (colour; hints on their own line when a row is too wide) or "name old → new: hint" (plain); other entries yellow
+  local ind=$1 outer=$2 e name inst latest hint nw=0 vw=0 lw=0 hw=0 cols wrap=0
+  shift 2
   for e in "$@"; do
     [[ $e == "$APP"* ]] || continue
     IFS=$APP read -r _ name inst latest hint <<< "$e"
     [ "${#name}" -le "$nw" ] || nw=${#name}
     [ "${#inst}" -le "$vw" ] || vw=${#inst}
     [ "${#latest}" -le "$lw" ] || lw=${#latest}
+    [ "${#hint}" -le "$hw" ] || hw=${#hint}
   done
+  cols=$(term_cols)
+  [ -z "$cols" ] || [ $((outer + ${#ind} + nw + 1 + vw + 3 + lw + 2 + hw)) -le "$cols" ] || wrap=1
   for e in "$@"; do
     if [[ $e != "$APP"* ]]; then printf '%s%s\n' "$ind" "$(c 33 "$e")"; continue; fi
     IFS=$APP read -r _ name inst latest hint <<< "$e"
-    if [ "$COLOR" -eq 1 ]; then
+    if [ "$COLOR" -eq 1 ] && [ "$wrap" -eq 1 ]; then
+      printf '%s%s %s → %s\n%s    %s\n' "$ind" "$(c 1 "$(printf '%-*s' "$nw" "$name")")" "$(c 2 "$(printf '%*s' "$vw" "$inst")")" "$(c '1;33' "$latest")" "$ind" "$(c 2 "$hint")"
+    elif [ "$COLOR" -eq 1 ]; then
       printf '%s%s %s → %s  %s\n' "$ind" "$(c 1 "$(printf '%-*s' "$nw" "$name")")" "$(c 2 "$(printf '%*s' "$vw" "$inst")")" "$(c '1;33' "$(printf '%-*s' "$lw" "$latest")")" "$(c 2 "$hint")"
     else
       printf '%s%s\n' "$ind" "$name $inst → $latest: $hint"
@@ -1471,7 +1481,7 @@ install_summary() {
   fi
   section "By hand" "" '1;30;43'
   if [ "${#BY_HAND[@]}" -eq 0 ]; then printf '  %s\n' "nothing to do by hand"
-  else app_lines '  ' "${BY_HAND[@]}"; fi
+  else app_lines '  ' 0 "${BY_HAND[@]}"; fi
 }
 
 install_abort() {  # Ctrl-C or a step ending with 130: no further steps
