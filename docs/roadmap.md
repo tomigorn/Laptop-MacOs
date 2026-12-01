@@ -26,7 +26,7 @@
 - ✋ Before the itet-ifa-comp01 baseline: on the Mac (any folder) `ssh-add` the ETH server key (`~/.ssh/keys/eth/<user>.4la.ethServers`). Why: the key isn't in the agent, so every connect gets `Permission denied (publickey)`.
 - ✋ xxhc 3.2.2 live check: in a new Ghostty tab, `xxhc itet-ifa-comp01` (or root6); the remote greeting must show `Terminal: ghostty 1.4.0`, no tar warnings, no xxh "First time…" lines, and no `timeout` box on exit. Why: the Terminal line fix could only be tested against the Mac's fastfetch, not on Linux.
 - ✋ mac-outdated 1.8.0/1.9.0, next `--install`: on the Mac, `~/development/private/Laptop-MacOs`: `mac-outdated --install` in a narrow Ghostty window; `Apps to open` and `By hand` show each hint on its own line, no word split; Docker `waiting for Jamf`, Teams and OneDrive `waiting for Microsoft AutoUpdate`; summary `1 TO OPEN · 3 waiting`. Why: needs admin, not run by Claude.
-- ✋ backdrop-wallpaper, display and wake: plug a display in (new photo within ~2 s) and out (same photo, rescaled); sleep the Mac past 10 min and wake it (new photo after unlock). Why: needs hardware and sleep, not testable here.
+- ✋ backdrop-wallpaper, display and wake: plug a display in (new photo within ~2 s) and out (same photo, rescaled); sleep the Mac past an hour and wake it (new photo after unlock). Why: needs hardware and sleep, not testable here.
 
 ## Done
 - ✅ mac-outdated: ETH-licensed App Store apps and root-owned casks, 1.3.0 → [specs/archive/mac-outdated-eth-apps-root-casks.md](specs/archive/mac-outdated-eth-apps-root-casks.md)

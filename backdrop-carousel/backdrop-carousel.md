@@ -1,6 +1,6 @@
 # Backdrop carousel
 
-Syncs a photo set from a server to `~/Pictures/BackdropCarousel` and, when Brave is closed, into Brave's new-tab custom backgrounds (run by a Shortcut). `backdrop-wallpaper` shows one of those photos on all displays and Spaces, a new one every 10 min.
+Syncs a photo set from a server to `~/Pictures/BackdropCarousel` and, when Brave is closed, into Brave's new-tab custom backgrounds (run by a Shortcut). `backdrop-wallpaper` shows one of those photos on all displays and Spaces, a new one every hour.
 
 | File | What |
 |---|---|
@@ -31,7 +31,7 @@ Then point the Shortcut's "Run Shell Script" action (shell `/bin/zsh`) at `~/bin
 
 ## backdrop-wallpaper
 
-Started by `window-manager/config/yabairc` (`--watch --interval 600`); a new start replaces the running one. Nothing to set by hand.
+Started by `window-manager/config/yabairc` (`--watch --interval 3600`); a new start replaces the running one. Nothing to set by hand.
 
 | Command | What |
 |---|---|
