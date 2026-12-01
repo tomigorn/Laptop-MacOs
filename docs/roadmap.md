@@ -27,6 +27,7 @@
 - ✋ xxhc 3.2.2 live check: in a new Ghostty tab, `xxhc itet-ifa-comp01` (or root6); the remote greeting must show `Terminal: ghostty 1.4.0`, no tar warnings, no xxh "First time…" lines, and no `timeout` box on exit. Why: the Terminal line fix could only be tested against the Mac's fastfetch, not on Linux.
 - ✋ mac-outdated 1.8.0/1.9.0, next `--install`: on the Mac, `~/development/private/Laptop-MacOs`: `mac-outdated --install` in a narrow Ghostty window; `Apps to open` and `By hand` show each hint on its own line, no word split; Docker `waiting for Jamf`, Teams and OneDrive `waiting for Microsoft AutoUpdate`; summary `1 TO OPEN · 3 waiting`. Why: needs admin, not run by Claude.
 - ✋ backdrop-wallpaper, display and wake: plug a display in (new photo within ~2 s) and out (same photo, rescaled); sleep the Mac past an hour and wake it (new photo after unlock). Why: needs hardware and sleep, not testable here.
+- ✋ window-manager 1.5.0, next unknown desk: plug in a screen no `arrange` line covers; screens line up bottom-aligned in their current order, `* arrange default bottom` marked in zones.conf. Why: needs real hardware.
 
 ## Done
 - ✅ mac-outdated: ETH-licensed App Store apps and root-owned casks, 1.3.0 → [specs/archive/mac-outdated-eth-apps-root-casks.md](specs/archive/mac-outdated-eth-apps-root-casks.md)
@@ -44,3 +45,4 @@
 - ✅ mac-outdated: Summary bar tinted by outcome, By hand bar yellow, no comma after INSTALLED, 1.7.1–1.7.2
 - ✅ mac-outdated: app hint on its own line when the row is too wide, 1.8.0 → [specs/archive/mac-outdated-hint-wrap.md](specs/archive/mac-outdated-hint-wrap.md)
 - ✅ mac-outdated: "waiting for Microsoft AutoUpdate / Jamf" for apps a managed channel updates, 1.9.0 → [specs/archive/mac-outdated-waiting-apps.md](specs/archive/mac-outdated-waiting-apps.md)
+- ✅ window-manager: default arrangement for unmatched screens (`arrange default bottom`), 1.5.0 → [specs/archive/window-manager-default-arrange.md](specs/archive/window-manager-default-arrange.md)

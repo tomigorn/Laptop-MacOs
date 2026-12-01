@@ -85,8 +85,9 @@ monitor <uuid> <name> <location>                   # a physical screen (auto-add
 model   <Product-Name> <name> [<location>]         # any screen of that model uses <name>'s layout (shared desks)
 layout  <name> <size> <size> ...                   # zone sizes for that monitor, % left→right, sum 100
 arrange <location> <top|bottom|center> <name> ...  # screens left→right per workspace (see below)
+arrange default <top|bottom|center>                # screens without a matching arrange line: current order, aligned on that edge
 bottom  <pt>                                       # gap kept free at the bottom of every screen for the Dock (default 59)
-* monitor …  /  * model …  /  * arrange …  /  * none   # leading "* " = connected right now, the arrange line matching them, or "none" when no arrange line matches (set automatically)
+* monitor …  /  * model …  /  * arrange …  /  * none   # leading "* " = connected right now, the arrange line matching them, or "none" when neither a line nor "arrange default" applies (set automatically)
 ```
 
 Lookup: UUID's name (if it has a `layout` line) → `model` rule → `layout default` → 50 50.
@@ -133,17 +134,18 @@ The optional third field is the workspace (location) for `arrange` lines.
 ```
 arrange <location> <top|bottom|center> <name> <name> ...    # screens left→right, aligned on that edge
 arrange Work5-WEV  bottom  Work-Dell Work-HP-Ultrawide MacBook
+arrange default    bottom                                    # fallback: unmatched screens in their current left→right order
 ```
 
 | What | How |
 |------|-----|
 | apply | `yabai-snap.sh arrange`; automatically on yabai start/restart (restart app) and on plug in/out (`display_added`/`display_removed` signals in `yabairc`) |
-| which line | the first whose location is one of the connected screens' locations and whose names are exactly the connected screens (any order), both matched exactly, case included; marked with a leading `* ` in `zones.conf`, or a `none` line when no line matches |
+| which line | the first whose location is one of the connected screens' locations and whose names are exactly the connected screens (any order), both matched exactly, case included; else `arrange default <align>` (location `default` is reserved), which keeps the screens' current left→right order; marked with a leading `* ` in `zones.conf`, or a `none` line when neither applies |
 | name and workspace of a screen | its `monitor` line's name and location, unless that name has no `layout` line and a `model` rule covers the screen: then the rule's name and location |
 | tool | `displayplacer`: only `origin` is changed, resolution/scaling/rotation stay; the main screen stays at (0,0) |
-| skipped | no matching line, already arranged, yabai not running or reports no screens, `displayplacer` missing or gives no arrangement, `displayplacer` and yabai list different screens, or a screen listed as `enabled:false` (asleep/locked) |
+| skipped | no matching line and no `arrange default`, already arranged, yabai not running or reports no screens, `displayplacer` missing or gives no arrangement, `displayplacer` and yabai list different screens, or a screen listed as `enabled:false` (asleep/locked) |
 
-No match: the message `no arrange line for the connected screens (names: …; locations: …)` lists the values to use. Where it lands: [Logs](#logs).
+No match: the message `no arrange line for the connected screens (names: …; locations: …)` lists the values to use, also when `arrange default` takes over. Where it lands: [Logs](#logs).
 
 ## Which monitors are connected right now?
 
@@ -257,7 +259,7 @@ The snap shortcuts then do nothing and leave `no window to act on` in the [snap 
 | Nothing happens on a shortcut | Grant **skhd** Accessibility **and** Input Monitoring, then `skhd --restart-service`. |
 | Windows don't move | Grant **yabai** Accessibility; `yabai --restart-service`. Check `tail ~/.local/state/yabai/snap.log` and `tail /tmp/yabai_$USER.err.log`. |
 | A window won't change screen | `tail ~/.local/state/yabai/snap.log`: the direction tried and yabai's message ([Logs](#logs)). No screen on that side: check the arrangement, or add an `arrange` line to `zones.conf`. A maximised window, or one too wide for its zone, needs one press to reach the edge zone first. |
-| Screens not arranged | `tail /tmp/yabai_$USER.err.log`: `no arrange line` lists the names and locations of the connected screens. The `arrange` line must have exactly those names and one of those locations, case included. |
+| Screens not arranged | `tail /tmp/yabai_$USER.err.log`: `no arrange line` lists the names and locations of the connected screens. The `arrange` line must have exactly those names and one of those locations, case included. Without an `arrange default` line, unmatched screens stay as macOS placed them. |
 | A specific window won't snap | Likely a window with no Accessibility handle (e.g. **Steam**, some overlays/dialogs, a **fullscreen YouTube/video window**) — yabai can't move it without the scripting addition. Exit the video's fullscreen, or launch **yabai window manager - restart** to have yabai re-acquire it. See [Known limitations](#known-limitations). |
 | Window-manager just "bugged out" | Launch **yabai window manager - restart** from Spotlight (or `yabai --restart-service && skhd --restart-service`). |
 | Ratios look wrong on a monitor | Check its `monitor` line is named and has a matching `layout` line in `zones.conf`, or a `model` rule for its model. |
