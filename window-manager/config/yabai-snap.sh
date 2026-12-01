@@ -278,13 +278,14 @@ upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
 
 # The connected screens (S_UUID, S_NAME, S_LOC, frames), read once per run, and the
 # first arrange line matching them: ARR_LINE (line number), ARR_ALIGN, ARR_NAMES;
-# ARR_LINE is empty when none matches. ARR_HAVE: the screen names, sorted.
+# else the "arrange default <align>" line (ARR_DEFAULT=1, no names);
+# ARR_LINE is empty when neither applies. ARR_HAVE: the screen names, sorted.
 S_UUID=() S_NAME=() S_LOC=() S_X=() S_Y=() S_W=() S_H=()
-ARR_READ="" ARR_LINE="" ARR_ALIGN="" ARR_NAMES="" ARR_HAVE=""
+ARR_READ="" ARR_LINE="" ARR_ALIGN="" ARR_NAMES="" ARR_HAVE="" ARR_DEFAULT=""
 match_arrange() {
   [ -z "$ARR_READ" ] || return 0
   ARR_READ=1
-  local uuid x y w h line kw loc align names nr=0
+  local uuid x y w h line kw loc align names nr=0 def_line="" def_align=""
   while read -r uuid x y w h; do
     [ -n "$uuid" ] || continue
     resolve_location "$uuid" "$w" "$h"
@@ -300,11 +301,18 @@ match_arrange() {
     line="${line#\* }"
     read -r kw loc align names <<<"$line"
     [ "$kw" = "arrange" ] || continue
+    if [ "$loc" = "default" ]; then
+      [ -n "$def_line" ] || { def_line="$nr"; def_align="$align"; }
+      continue
+    fi
     case " ${S_LOC[*]} " in *" $loc "*) ;; *) continue ;; esac
     # shellcheck disable=SC2086
     [ "$(sorted_words $names)" = "$ARR_HAVE" ] || continue
     ARR_LINE="$nr" ARR_ALIGN="$align" ARR_NAMES="$names"; break
   done < "$ZONES_FILE"
+  if [ -z "$ARR_LINE" ] && [ -n "$def_line" ]; then
+    ARR_LINE="$def_line" ARR_ALIGN="$def_align" ARR_DEFAULT=1
+  fi
 }
 
 arrange_screens() {
@@ -315,12 +323,16 @@ arrange_screens() {
   n="${#S_UUID[@]}"
   if [ "$n" -eq 0 ]; then echo "yabai reports no screens — screens not arranged" >&2; return 0; fi
   have="$ARR_HAVE" align="$ARR_ALIGN" names="$ARR_NAMES"
-  if [ -z "$ARR_LINE" ]; then
+  if [ -z "$ARR_LINE" ] || [ -n "$ARR_DEFAULT" ]; then
     echo "no arrange line for the connected screens (names: ${have% }; locations: ${S_LOC[*]})" >&2
-    return 0
+    [ -n "$ARR_LINE" ] || return 0
   fi
   for ((j = 0; j < n; j++)); do USED+=(""); done
 
+  if [ -n "$ARR_DEFAULT" ]; then
+    # the screens' current left-to-right order
+    while read -r _ j; do ORDER+=("$j"); done < <(for ((j = 0; j < n; j++)); do echo "${S_X[$j]} $j"; done | sort -n)
+  fi
   # screen index per listed name, left to right (equal names take the next unused screen)
   # shellcheck disable=SC2086
   for kw in $names; do

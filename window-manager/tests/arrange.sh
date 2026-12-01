@@ -314,5 +314,75 @@ run arrange
 check "17 none unmarked on a match" grep -qx "  none" "$YABAI_ZONES_FILE"
 check "17 matching line marked" grep -q "^\* arrange open-office" "$YABAI_ZONES_FILE"
 
+# 18. no specific match: "arrange default" places the screens in their current x order, bottom aligned
+setup "$(DELL_AT 4910 0)" "$(LAPTOP_AT 0 0)" "$(HP_AT 1470 0)"
+zones <<EOF
+$(fixed_desk)
+none
+arrange Work5-WEV bottom Work-Dell MacBook
+arrange default bottom
+EOF
+run arrange
+check "18 exit 0" same "$RC" 0
+check "18 laptop stays main" contains "$(arg_for "$LAPTOP")" "origin:(0,0) "
+check "18 HP right of laptop" contains "$(arg_for "$HP")" "origin:(1470,-484) "
+check "18 Dell right of HP" contains "$(arg_for "$DELL")" "origin:(4910,-484) "
+check "18 hint still logged" contains "$ERR" "no arrange line for the connected screens"
+check "18 default line marked" grep -qx "\* arrange default bottom" "$YABAI_ZONES_FILE"
+check "18 none unmarked" grep -qx "  none" "$YABAI_ZONES_FILE"
+check "18 specific line unmarked" grep -q "^  arrange Work5-WEV bottom Work-Dell MacBook$" "$YABAI_ZONES_FILE"
+
+# 19. default top
+setup "$(DELL_AT 4910 -484)" "$(LAPTOP_AT 0 0)" "$(HP_AT 1470 -484)"
+zones <<EOF
+$(fixed_desk)
+arrange default top
+EOF
+run arrange
+check "19 top HP" contains "$(arg_for "$HP")" "origin:(1470,0) "
+check "19 top Dell" contains "$(arg_for "$DELL")" "origin:(4910,0) "
+
+# 20. default center
+setup "$(DELL_AT 4910 0)" "$(LAPTOP_AT 0 0)" "$(HP_AT 1470 0)"
+zones <<EOF
+$(fixed_desk)
+arrange default center
+EOF
+run arrange
+check "20 center HP" contains "$(arg_for "$HP")" "origin:(1470,-242) "
+check "20 center Dell" contains "$(arg_for "$DELL")" "origin:(4910,-242) "
+
+# 21. a specific line wins over default, even when default comes first
+setup "$(LAPTOP_AT 0 0)" "$(HP_AT 1470 -484)" "$(DELL_AT 4910 -484)"
+zones <<EOF
+$(fixed_desk)
+arrange default bottom
+arrange Work5-WEV top Work-Dell Work-HP-Ultrawide MacBook
+EOF
+run arrange
+check "21 specific used" contains "$(arg_for "$DELL")" "origin:(-6000,0) "
+check "21 specific marked" grep -q "^\* arrange Work5-WEV top" "$YABAI_ZONES_FILE"
+check "21 default unmarked" grep -qx "  arrange default bottom" "$YABAI_ZONES_FILE"
+check "21 no hint" same "$ERR" ""
+
+# 22. a location named "default" is not matched as a workspace
+setup "$(LAPTOP_AT 0 0)" "$(DELL_AT 1470 -484)"
+zones <<EOF
+monitor $DELL  Room-TV  default
+arrange default top Room-TV MacBook
+EOF
+run arrange
+check "22 not treated as a workspace line" contains "$(arg_for "$DELL")" "origin:(1470,0) "
+check "22 laptop main" contains "$(arg_for "$LAPTOP")" "origin:(0,0) "
+
+# 23. one screen with default: nothing to move
+setup "$(LAPTOP_AT 0 0)"
+zones <<EOF
+arrange default bottom
+EOF
+run arrange
+check "23 already arranged" contains "$OUT$ERR" "already arranged"
+check "23 displayplacer not called" not_applied
+
 echo
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
