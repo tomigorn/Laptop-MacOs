@@ -33,6 +33,7 @@ Therefore `~/.ssh/config` lists its includes **specific → general**, with the
 │   ├── tik.config            ee-tik-*                     (patterns)
 │   ├── legacy.config         virt*, cpuvm*, pc-*          (patterns)
 │   ├── itet.config           itet-*                       (patterns)
+│   ├── ethos.config          lnxpf-*.ethos.ethz.ch        (patterns)
 │   └── eth.config            git forges, ETH central
 ├── keys/                     key material, grouped by scope (see below)
 ├── agent/  cm/               sockets and ControlMaster state
@@ -126,7 +127,7 @@ everywhere — including `git push`. There is deliberately **no** `IdentityFile`
 | `jumphosts.config` | every jump host | each needs its **own** block with `User`, `IdentityFile`, `IdentitiesOnly` and `ProxyJump none` |
 | `exceptions.config` | hosts whose family pattern would be wrong | every block states **why**; if the reason expires, delete the block |
 | `aliases.config` | `Host <name>` + `HostName <fqdn>` | **`HostName` only.** No `User`, no `IdentityFile`, no `ProxyJump` |
-| `s4d/tik/legacy/itet` | `Match host` pattern rules | identity + routing for whole families |
+| `s4d/tik/legacy/itet/ethos` | `Match host` pattern rules | identity + routing for whole families |
 | `eth.config` | git forges and ETH central services | most general, included last |
 
 `jumphosts.config` must precede the pattern files: the wildcards there would
@@ -298,3 +299,7 @@ The pre-rewrite state is kept at
 `pre-rewrite-snapshot/` and rollback steps in `RESTORE.md`. Nothing under
 `backup/` is ever read by ssh: the config uses explicit
 `Include ~/.ssh/config.d/<name>.config` lines, never a glob.
+
+## The ethos family
+
+`ethos.config`: platform-team Linux VMs `lnxpf-*.ethos.ethz.ch`, user `jdoe4la`, key `jdoe.4la.ethServers`, direct on `:22` (no proxy; verified on campus/VPN only). `aliases.config` completes a bare `lnxpf-*` to the FQDN.
