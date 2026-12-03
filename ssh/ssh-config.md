@@ -303,3 +303,5 @@ The pre-rewrite state is kept at
 ## The ethos family
 
 `ethos.config`: platform-team Linux VMs `lnxpf-*.ethos.ethz.ch`, user `jdoe4la`, key `jdoe.4la.ethServers`, direct on `:22` (no proxy; verified on campus/VPN only). `aliases.config` completes a bare `lnxpf-*` to the FQDN.
+
+Exception: PoC VMs `lnxpf-poc-*` get user `root` (same key) from a `Match` block above the family rule; the 4ea user only gets a password prompt there. Not every PoC VM has the key for root yet (poc-005/006 refused it, 2026-12-03).
