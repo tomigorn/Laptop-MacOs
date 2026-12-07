@@ -5,7 +5,7 @@ One command for every outdated piece of software on this Mac. Install: `software
 | Command | Admin | Does |
 |---|---|---|
 | `mac-outdated` | no | check all sources, print progress, details and a summary, write the last-check stamp (not when a check failed) |
-| `mac-outdated --install` | yes, >= 15 min left | `sudo -v`, install every available update except third-party tap formulae (held for review); sudo asks again before a step when the last sudo was over a minute ago; the macOS step asks for your sudo password and then the owner password (both your login password) |
+| `mac-outdated --install` | yes, >= 15 min left | `sudo -v`, install every available update except third-party tap formulae (held for review); sudo asks again before a step when the last sudo was over a minute ago; the macOS step asks for your sudo password and then the owner password (both your login password); then checks brew taps, brew vulnerabilities, install scripts and xxh remote binaries; writes the last-check stamp when nothing failed |
 | `mac-outdated --help`, `-h` | no | usage and examples |
 | `mac-outdated --version` | no | print the version (from `software-updates/VERSION`) |
 
@@ -102,7 +102,7 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
 | older (or unknown), no `auto_updates` | casks row | via `--install` |
 
 - brew can't replace an app ("Operation not permitted"): give the terminal App Management permission (System Settings > Privacy & Security > App Management), or let the app update itself.
-- `--install` prints a `── <source>` block per step with the tool output indented as it arrives (macOS runs through `script(1)` straight on the terminal, not indented: both password prompts stay hidden; stdin not a terminal: plain `sudo softwareupdate`; Ctrl-C there, also at the sudo prompt -> `interrupted`), a result line (`installed` / `up to date` / `failed (exit N)` / `skipped (<tool> not installed)` / `skipped (admin expired: …)` / `skipped (admin expires in N min: …)`) and a summary. After the `total` row: `✓ nothing failed` (yellow `✓ nothing failed (N skipped: see By hand)` when admin ran out for N steps; still exit 1), or `✗ failed: <step> (<why>), …` with the log path and `rerun: mac-outdated --install`; then a `By hand` block.
+- `--install` prints a `── <source>` block per step with the tool output indented as it arrives (macOS runs through `script(1)` straight on the terminal, not indented: both password prompts stay hidden; stdin not a terminal: plain `sudo softwareupdate`; Ctrl-C there, also at the sudo prompt -> `interrupted`), a result line (`installed` / `up to date` / `failed (exit N)` / `skipped (<tool> not installed)` / `skipped (admin expired: …)` / `skipped (admin expires in N min: …)`) and a summary. The last four steps only check (brew taps, brew vulnerabilities after the brew upgrade, install scripts, xxh remote binaries): same result text and details as the check, counted as `N checked` in the total; a finding is no failure, a failed check is (`check failed`, exit 1). After the `total` row: `✓ nothing failed` (yellow `✓ nothing failed (N skipped: see By hand)` when admin ran out for N steps; still exit 1), or `✗ failed: <step> (<why>), …` with the log path and `rerun: mac-outdated --install`; then a `By hand` block.
 - Inside a block, mac-outdated's own lines are coloured (green done, yellow you act, dim info, red error), tool output stays plain. The brew block ends with one line per formula and cask it upgraded: a second `brew outdated` still lists it -> red `✗`, else green `✓` (held, self-updating and stale casks get none; that `brew outdated` failing -> red `brew outdated failed, results unknown`). Example:
 
   ```
@@ -127,6 +127,7 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
   | brew blocked by macOS | `utm: macOS blocked replacing /Applications/UTM.app (owned by root): allow ghostty in System Settings › Privacy & Security › App Management, then mac-outdated --install` |
   | pipx link conflict | `pipx example-tool: ~/.local/bin/example-tool links elsewhere: rm it, then pipx reinstall example-tool` |
   | held third-party formulae | `yabai: third-party tap, held for review (mac-outdated lists it)` |
+  | check-only step with findings (not vulnerabilities) | `xxh remote binaries: 2 outdated: terminal/install.sh --refresh-remote`, `brew taps: 1 by hand: brew untap nogit/tap` |
 
   Nothing to list: `nothing to do by hand`. Both also print after Ctrl-C. Exit code unchanged.
 - `up to date` instead of `installed` when nothing was updated:
@@ -255,7 +256,7 @@ ETH-licensed App Store apps (installed from ETH Self Service, receipt `Productio
 
 ## Greeting
 
-New fish shells show `software not checked for N days: mac-outdated` when the last check is older than 7 days (`software not checked yet` without a stamp). Mac only, the greeting never runs the check.
+New fish shells show `software not checked for N days: mac-outdated` when the last check (a plain run without a failed check, or an `--install` where nothing failed) is older than 7 days (`software not checked yet` without a stamp). Mac only, the greeting never runs the check.
 
 ## Files
 
@@ -266,6 +267,6 @@ New fish shells show `software not checked for N days: mac-outdated` when the la
 | `software-updates/install.sh` | symlinks into `~/.local/bin` and `~/.config/fish/completions` |
 | `software-updates/completions/mac-outdated.fish` | fish tab completion: `--install`, `--version`, `--help` |
 | `software-updates/tests/mac-outdated.sh` | offline tests, every tool stubbed |
-| `~/.local/state/mac-outdated/last-check` | epoch of the last check without a failed source |
+| `~/.local/state/mac-outdated/last-check` | epoch of the last check without a failed source, or of the last `--install` where nothing failed |
 | `~/.local/state/mac-outdated/macos-staged` | first line `boot <kern.boottime sec>`, then the macOS labels installed and waiting for a restart (0600); from another boot: deleted, the labels count as usual; the check shows them by hand (`<title>: installed, restart the Mac to finish`), `--install` skips them (`staged, restart required`, counted as up to date); removed once `softwareupdate --list` no longer offers any |
 | `~/.local/state/mac-outdated/logs/` | one log per run (0600, dir 0700), newest 20 kept |
