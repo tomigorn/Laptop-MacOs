@@ -49,13 +49,13 @@ LOG="" LOG_PID="" OUT_FD="" ERR_FD=""
 TMP_DIR=""
 MIN_ADMIN_MINUTES=15
 MIN_STEP_ADMIN_MINUTES=2
-STEP_STATUS=""  # set by an install step instead of its exit code: missing, uptodate, expired, "expires N", foreign, restart, staged, unverified, stilloffered, unconfirmed, "open N", checkfailed
+STEP_STATUS=""  # set by an install step instead of its exit code: missing, uptodate, expired, "expires N", foreign, restart, staged, unverified, stilloffered, unconfirmed, "open N", checkfailed, checked
 OPEN_FAILED=""
 MACOS_FAILED=""
 MACOS_STAGED=""  # macOS labels still offered after install because they wait for a restart
 
 SOURCES=(brew taps vulns scripts msupdate adobe mas macos pipx uv vscode xxh sparkle unmanaged self)
-INSTALL_ORDER=(adobe mas brew msupdate pipx uv vscode macos open)
+INSTALL_ORDER=(adobe mas brew msupdate pipx uv vscode macos open taps vulns scripts xxh)
 declare -A LABELS=(
   [brew]="brew" [taps]="brew taps" [vulns]="brew vulnerabilities" [scripts]="Install scripts" [msupdate]="Microsoft AutoUpdate" [adobe]="Adobe" [mas]="App Store" [macos]="macOS"
   [pipx]="pipx" [uv]="uv tools" [vscode]="VS Code extensions" [xxh]="xxh remote binaries" [sparkle]="Sparkle apps" [unmanaged]="Apps without an updater" [self]="Self-updating apps" [open]="Apps to open"
@@ -84,7 +84,7 @@ usage() {
   cat <<'EOF'
 usage: mac-outdated [--install]
   (none)     check every source, print what is outdated (no admin needed)
-  --install  install every available update except third-party tap formulae, held for review (needs admin from the Privileges app, >= 15 min left)
+  --install  install every available update except third-party tap formulae, held for review (needs admin from the Privileges app, >= 15 min left), then run the check-only sources; counts as a check when nothing failed
   --version  print the version
   -h, --help this text
 exit: 0 nothing outdated / all installed, 1 something outdated / something failed, 2 usage or admin precondition, 130 interrupted (Ctrl-C)
@@ -916,14 +916,18 @@ counts_text() {  # counts_text <src>: "N outdated · M by hand"
   printf '%s' "$t"
 }
 detail_section() {  # detail_section <src> <lines>
-  local src=$1 block=$2 s name inst latest extra hint n=0 nw=24 vw=1 tag group
+  local src=$1 n
+  if [ "${N_ITEMS[$src]}" -gt 0 ] || [ "${N_HAND[$src]}" -gt 0 ]; then n=$(counts_text "$src"); else n="${N_NOTES[$src]} note$([ "${N_NOTES[$src]}" -gt 1 ] && echo s)"; fi
+  section "${LABELS[$src]}" "$n"
+  detail_body "$src" "$2"
+}
+detail_body() {  # detail_body <src> <lines>: the rows, hint and notes of a detail section
+  local src=$1 block=$2 s name inst latest extra hint tag group nw=24 vw=1
   while IFS='|' read -r s name inst latest extra hint; do
     [[ -n $latest && $extra != open && $extra != wait:* ]] || continue
     [ "${#name}" -le "$nw" ] || nw=${#name}
     [ "${#inst}" -le "$vw" ] || vw=${#inst}
   done <<< "$block"
-  if [ "${N_ITEMS[$src]}" -gt 0 ] || [ "${N_HAND[$src]}" -gt 0 ]; then n=$(counts_text "$src"); else n="${N_NOTES[$src]} note$([ "${N_NOTES[$src]}" -gt 1 ] && echo s)"; fi
-  section "${LABELS[$src]}" "$n"
   local groups=("")
   [ "$src" = brew ] && groups=(formula cask)
   for group in "${groups[@]}"; do
@@ -1018,7 +1022,7 @@ check_mode() {
     printf '  %s\n' "$(c 32 "everything up to date")"
   fi
   [ "$installable" -gt 0 ] && printf '\n  %s\n' "$(c 1 "next: mac-outdated --install")"
-  [ "$nfailed" -gt 0 ] || { mkdir -p "$(dirname "$STAMP")" && date +%s > "$STAMP"; }
+  [ "$nfailed" -gt 0 ] || write_stamp
   [ "$outdated" -eq 0 ] && [ "$nfailed" -eq 0 ]
 }
 
@@ -1330,6 +1334,24 @@ install_uv() {
   command -v uv >/dev/null || { STEP_STATUS=missing; return 0; }
   run_noting 'Nothing to upgrade' uv tool upgrade --all
 }
+install_check() {  # install_check <src>: a check-only source as an install step; findings also go to By hand
+  local src=$1 block s name inst latest extra hint
+  block=$("check_$src"); analyze "$src" "$block"
+  CHECK_TEXT[$src]=$(result_text "$src")
+  if [ "${N_FAILED[$src]}" -gt 0 ]; then
+    while IFS='|' read -r s name inst latest extra hint; do [ "$inst" != "!" ] || { OPEN_FAILED=$extra; break; }; done <<< "$block"
+    c 31 "$OPEN_FAILED"; echo; STEP_STATUS=checkfailed; return 0
+  fi
+  detail_body "$src" "$block"
+  if [ "${N_ITEMS[$src]}" -gt 0 ]; then hand "${LABELS[$src]}: $(counts_text "$src"): ${HINTS[$src]}"
+  elif [ "${N_HAND[$src]}" -gt 0 ]; then hand "${LABELS[$src]}: $(counts_text "$src"): ${HHINT[$src]}"; fi
+  STEP_STATUS=checked
+}
+install_taps() { install_check taps; }
+install_vulns() { install_check vulns; }
+install_scripts() { install_check scripts; }
+install_xxh() { install_check xxh; }
+
 install_vscode() {
   local code
   code=$(code_cmd) || { STEP_STATUS=missing; return 0; }
@@ -1411,7 +1433,11 @@ indent() {  # indents tool output as it arrives; a line without newline (a promp
   done
 }
 
-declare -A RESULT
+declare -A RESULT CHECK_TEXT  # CHECK_TEXT: the coloured result of a check-only step
+write_stamp() { mkdir -p "$(dirname "$STAMP")" && date +%s > "$STAMP"; }
+step_word() {  # step_word <src>: the result word of an install step
+  if [ "${RESULT[$1]:-}" = checked ]; then printf '%s' "${CHECK_TEXT[$1]}"; else result_word "${RESULT[$1]:-not run}"; fi
+}
 STEP="" FAILED=0 INTERRUPTED=0
 BY_HAND=()
 APP=$'\x1f'  # marks a By hand entry as an app version line: <APP>name<APP>installed<APP>latest<APP>hint
@@ -1464,10 +1490,10 @@ result_word() {  # result_word <result>: a badge for what changed or needs you, 
 }
 
 install_summary() {
-  local src r word n_inst=0 n_up=0 n_fail=0 n_skip=0 n_int=0 n_not=0 n_open=0 n_wait=0 tint='1;30;42'
+  local src r word n_inst=0 n_up=0 n_chk=0 n_fail=0 n_skip=0 n_int=0 n_not=0 n_open=0 n_wait=0 tint='1;30;42'
   for src in "${INSTALL_ORDER[@]}"; do
     case ${RESULT[$src]:-not run} in
-      installed*|"up to date"|staged*|skipped*|*" to open"*|*" waiting") ;;
+      installed*|"up to date"|staged*|skipped*|*" to open"*|*" waiting"|checked) ;;
       *) tint='1;30;41' ;;
     esac
   done
@@ -1477,6 +1503,7 @@ install_summary() {
     case $r in
       installed*) n_inst=$((n_inst + 1)) ;;
       "up to date"|staged*) n_up=$((n_up + 1)) ;;
+      checked) n_chk=$((n_chk + 1)) ;;
       skipped*) n_skip=$((n_skip + 1)) ;;
       interrupted) n_int=$((n_int + 1)) ;;
       "not run") n_not=$((n_not + 1)) ;;
@@ -1485,12 +1512,13 @@ install_summary() {
         [[ $r != *" waiting" ]] || { word=${r% waiting}; n_wait=$((n_wait + ${word##* })); } ;;
       *) n_fail=$((n_fail + 1)) ;;
     esac
-    printf '  %-26s%s\n' "${LABELS[$src]}" "$(result_word "$r")"
+    printf '  %-26s%s\n' "${LABELS[$src]}" "$(step_word "$src")"
   done
   printf '  %s\n' "$THIN"
   local parts=()
   [ "$n_inst" -eq 0 ] || parts+=("$(c 32 "$n_inst installed")")
   [ "$n_up" -eq 0 ] || parts+=("$(c 2 "$n_up up to date")")
+  [ "$n_chk" -eq 0 ] || parts+=("$(c 2 "$n_chk checked")")
   [ "$n_fail" -eq 0 ] || parts+=("$(c 31 "$n_fail failed")")
   [ "$n_skip" -eq 0 ] || parts+=("$(c 33 "$n_skip skipped")")
   [ "$n_int" -eq 0 ] || parts+=("$(c 31 "$n_int interrupted")")
@@ -1572,6 +1600,7 @@ install_mode() {
       open\ *:*) read -r _ n w <<< "$STEP_STATUS"
         RESULT[$src]="$n to open"; [ "$w" -eq 0 ] || RESULT[$src]+=" · $w waiting"; [ "$n" -gt 0 ] || RESULT[$src]="$w waiting" ;;
       checkfailed:*) RESULT[$src]="check failed ($OPEN_FAILED)"; FAILED=1 ;;
+      checked:*) RESULT[$src]=checked ;;
       stilloffered:*) RESULT[$src]="failed (still offered after install: $MACOS_FAILED)"; FAILED=1
         [ -z "$MACOS_STAGED" ] || hand "$MACOS_STAGED: restart the Mac when it suits you" ;;
       unconfirmed:*) RESULT[$src]="not verified (still offered, no terminal: restart if macOS asks, else rerun in a terminal)"; FAILED=1 ;;
@@ -1583,13 +1612,14 @@ install_mode() {
     esac
     log_only "step $src: end $(date +%H:%M:%S), $((SECONDS - t0))s, exit $rc, ${RESULT[$src]}"
     progress_start "$label"
-    printf '%s\n' "$(result_word "${RESULT[$src]}")"
+    printf '%s\n' "$(step_word "$src")"
     [ "${RESULT[$src]}" != interrupted ] || install_abort
   done
   STEP=""
   [ "$INTERRUPTED" -eq 0 ] || install_abort
   trap - INT
   install_summary
+  [ "$FAILED" -ne 0 ] || write_stamp
   exit "$FAILED"
 }
 

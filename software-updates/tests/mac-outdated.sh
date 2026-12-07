@@ -1012,10 +1012,64 @@ check "vulns: no result, summary row" has "$out" "^ brew vulnerabilities \? run 
 check "vulns: no result, not a failed check" equals "$rc" 0
 check "vulns: no result, stamp still written" test -f "$HOME/.local/state/mac-outdated/last-check"
 
-admin_setup admin 20
-: > "$FIX/fail-brew-vulns"
+# ── --install: the check-only sources as the last steps, the last-check stamp ──
+STAMPF="$HOME/.local/state/mac-outdated/last-check"
+fixtures_outdated; admin_setup admin 20; rm -f "$STAMPF"
 run --install
-check "vulns: not part of --install" no_match "$(calls)" "^brew vulns"
+check "install checks: after Apps to open, in order" equals "$(grep -E '^── (Apps to open|brew taps|brew vulnerabilities|Install scripts|xxh remote binaries)$' "$WORK/out")" "── Apps to open
+── brew taps
+── brew vulnerabilities
+── Install scripts
+── xxh remote binaries"
+check "install checks: vulnerabilities after the brew upgrade" test "$(grep -n '^brew vulns' "$CALLS" | head -1 | cut -d: -f1)" -gt "$(grep -n '^brew upgrade' "$CALLS" | tail -1 | cut -d: -f1)"
+check "install checks: taps up to date" has "$out" "^ brew taps \.+ up to date$"
+check "install checks: vulns none known" has "$out" "^ brew vulnerabilities \.+ none known$"
+check "install checks: scripts up to date" has "$out" "^ Install scripts \.+ up to date$"
+check "install checks: xxh none stored" has "$out" "^ xxh remote binaries \.+ none stored$"
+check "install checks: summary rows" has "$out" "^ xxh remote binaries none stored$"
+check "install checks: counted as checked" has "$out" "total 8 installed · 4 checked"
+check "install checks: nothing failed" contains "$out" "✓ nothing failed"
+check "install checks: exit 0" equals "$rc" 0
+check "install stamp: written when nothing failed" grep -qE '^[0-9]{10}$' "$STAMPF"
+check "install stamp: is now" test "$(( $(date +%s) - $(cat "$STAMPF" 2>/dev/null || echo 0) ))" -le 5
+
+fixtures_outdated; admin_setup admin 20; rm -f "$STAMPF"
+gh_release fish-shell/fish-shell 4.9.3; gh_release starship/starship v1.28.0; gh_release atuinsh/atuin v18.24.5; gh_release sharkdp/bat v0.26.1; gh_release fastfetch-cli/fastfetch 2.71.0
+mkdir -p "$HOME/.xxh/arch/aarch64/bin"; printf '%s\n' "$VERSIONS" > "$HOME/.xxh/arch/aarch64/VERSIONS"
+printf 'nogit/tap\nhomebrew/core\n' > "$FIX/brew-tap.txt"; mkdir -p "$FIX/taps/nogit/tap"
+cp "$FIX/vulns-findings.json" "$FIX/brew-vulns.json"
+run --install
+check "install findings: xxh progress" has "$out" "^ xxh remote binaries \.+ 2 outdated$"
+check "install findings: xxh rows in the step" contains "$(sed -n '/^── xxh remote binaries$/,/^ *xxh remote binaries \.\.*/p' <<< "$out")" "starship 1.27.0 → 1.28.0"
+check "install findings: xxh hint in the step" contains "$out" "$(printf '%s' 'bump the pin in terminal/remote-binaries.conf, then terminal/install.sh --refresh-remote')"
+check "install findings: xxh by hand" contains "$(sed -n '/By hand/,$p' <<< "$out")" "xxh remote binaries: 2 outdated: terminal/install.sh --refresh-remote"
+check "install findings: taps progress" has "$out" "^ brew taps \.+ 1 by hand$"
+check "install findings: taps note in the step" contains "$out" "nogit/tap: nothing installed from it: brew untap nogit/tap"
+check "install findings: taps by hand" contains "$(sed -n '/By hand/,$p' <<< "$out")" "brew taps: 1 by hand: brew untap nogit/tap"
+check "install findings: vulns progress" has "$out" "^ brew vulnerabilities \.+ 2 notes$"
+check "install findings: vulns note in the step" contains "$out" "libexample 1.2.2: 2 high, 1 medium, 1 unknown"
+check "install findings: vulns not by hand" lacks "$(sed -n '/By hand/,$p' <<< "$out")" "brew vulnerabilities"
+check "install findings: not a failure" contains "$out" "✓ nothing failed"
+check "install findings: exit 0" equals "$rc" 0
+check "install findings: stamp written" test -f "$STAMPF"
+
+rm -f "$STAMPF" "$FIX/brew-vulns.json"; touch "$FIX/fail-github" "$FIX/fail-github-web"
+run --install
+check "install check failing: progress" has "$out" "^ xxh remote binaries \.+ check failed"
+check "install check failing: in the failed line" contains "$out" "xxh remote binaries (check failed)"
+check "install check failing: exit 1" equals "$rc" 1
+check "install check failing: no stamp" test ! -e "$STAMPF"
+rm -rf "$HOME/.xxh" "$FIX/fail-github" "$FIX/fail-github-web" "$FIX/taps" "$FIX/brew-tap.txt"
+
+fixtures_outdated; admin_setup admin 20; rm -f "$STAMPF"
+echo 2 > "$FIX/privileges-expire-after"; run --install; rm -f "$FIX/privileges-expire-after"
+check "install stamp: admin ran out, exit 1" equals "$rc" 1
+check "install stamp: admin ran out, no stamp" test ! -e "$STAMPF"
+touch "$FIX/interrupt-script"; run --install; rm -f "$FIX/interrupt-script"
+check "install stamp: Ctrl-C, exit 130" equals "$rc" 130
+check "install stamp: Ctrl-C, no stamp" test ! -e "$STAMPF"
+touch "$FIX/fail-softwareupdate"; run --install; rm -f "$FIX/fail-softwareupdate"
+check "install stamp: a step failed, no stamp" test ! -e "$STAMPF"
 
 # ── third-party tap formulae: held for review, never upgraded by --install ──
 held_setup() {
@@ -1336,7 +1390,7 @@ check "macOS: stdin not a terminal -> no script" no_match "$(calls)" '^script '
 check "macOS: stdin not a terminal -> plain sudo" has "$(calls)" '^sudo softwareupdate --install --all$'
 check "macOS: stdin not a terminal, still offered -> not verified" has "$out" "macOS \\.+ not verified \\(still offered, no terminal: restart if macOS asks, else rerun in a terminal\\)$"
 check "macOS: stdin not a terminal, still offered -> exit 1" equals "$rc" 1
-check "macOS: stdin not a terminal, still offered -> counted as failed" has "$out" "total 7 installed · 1 failed"
+check "macOS: stdin not a terminal, still offered -> counted as failed" has "$out" "total 7 installed · 4 checked · 1 failed"
 
 fixtures_outdated; admin_setup admin 20
 
@@ -1452,7 +1506,7 @@ check "brew failing: exit 1" equals "$rc" 1
 check "brew failing: later sources still run" contains "$(calls)" "code --update-extensions"
 check "brew failing: step line" has "$out" "brew \\.+ failed \\(exit 1\\)"
 check "brew failing: others installed" has "$out" "Microsoft AutoUpdate \\.+ installed"
-check "brew failing: total" has "$out" "total 7 installed · 1 failed"
+check "brew failing: total" has "$out" "total 7 installed · 4 checked · 1 failed"
 rm -f "$FIX/fail-brew"
 
 # Ctrl-C: a step ending with 130 stops the run
@@ -1581,7 +1635,7 @@ run --install
 rm -f "$FIX/exit-msupdate"
 check "tool exit 3: exit 1" equals "$rc" 1
 check "tool exit 3: failed, not skipped" has "$out" "Microsoft AutoUpdate \\.+ failed \\(exit 3\\)"
-check "tool exit 3: total" has "$out" "total 7 installed · 1 failed"
+check "tool exit 3: total" has "$out" "total 7 installed · 4 checked · 1 failed"
 
 touch "$FIX/fail-softwareupdate"
 run --install
@@ -1601,7 +1655,7 @@ check "admin expired: macOS not installed" lacks "$(calls)" "softwareupdate --in
 check "admin expired: non-sudo steps still run" contains "$(calls)" "code --update-extensions"
 check "admin expired: App Store step skipped" has "$out" "App Store \\.+ skipped \\(admin expired: click Privileges and rerun\\)"
 check "admin expired: macOS step skipped" has "$out" "macOS \\.+ skipped \\(admin expired: click Privileges and rerun\\)"
-check "admin expired: total" has "$out" "total 6 installed · 2 skipped"
+check "admin expired: total" has "$out" "total 6 installed · 4 checked · 2 skipped"
 
 # admin about to run out before the sudo steps: under 2 min left is skipped, 2 min or unknown still runs
 echo 1 > "$FIX/privileges-expire-after"
@@ -1640,7 +1694,7 @@ check "nothing updated: VS Code extensions up to date" has "$out" "^ VS Code ext
 check "nothing updated: tool output still shown" contains "$out" "Nothing to upgrade"
 check "nothing updated: brew still installed" has "$out" "^ brew \\.+ installed$"
 check "nothing updated: summary row" has "$out" "^ pipx up to date$"
-check "nothing updated: total" has "$out" "^ total 3 installed · 5 up to date · 2 to open$"
+check "nothing updated: total" has "$out" "^ total 3 installed · 5 up to date · 4 checked · 2 to open$"
 MAC_OUTDATED_COLOR=always run --install
 check "nothing updated: dim" grep -q $'pipx \\.* \033\\[2mup to date' "$WORK/out"
 touch "$FIX/fail-pipx" "$FIX/fail-mas-outdated"
@@ -1795,7 +1849,7 @@ make_app Signal org.whispersystems.signal-desktop 8.35.0
 cask_like signal Signal 8.36.0
 run --install
 hand_block=$(sed -n '/By hand/,$p' "$WORK/out")
-check "open: step right after macOS" equals "$(grep -E '^── ' "$WORK/out" | tail -2 | tr '\n' '/')" "── macOS/── Apps to open/"
+check "open: step right after macOS" equals "$(grep -E '^── ' "$WORK/out" | grep -A1 '^── macOS$' | tr '\n' '/')" "── macOS/── Apps to open/"
 check "open: progress line" has "$out" "^ Apps to open \\.+ 3 to open$"
 check "open: summary row" has "$(sed -n '/Summary/,/By hand/p' <<< "$out")" "^ Apps to open 3 to open$"
 check "open: total counts them" has "$out" "^ total .* · 3 to open$"
@@ -2123,7 +2177,7 @@ check "results unknown: step result green badge" has "$out" "^ brew \\.+ "$'\033
 
 fixtures_current; admin_setup admin 20
 run --install
-check "nothing tried: no result lines" no_match "$(sed -n '/── brew/,/^  brew \./p' "$WORK/out")" '✓|✗'
+check "nothing tried: no result lines" no_match "$(sed -n '/^── brew$/,/^  brew \./p' "$WORK/out")" '✓|✗'
 
 fixtures_outdated; admin_setup admin 20
 jq '.casks += [
