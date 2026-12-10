@@ -49,7 +49,7 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
  xxh remote binaries · 1 outdated
 ══════════════════════════════════════════════════════════
     starship                 1.27.0  →  1.28.0
-  bump the pin in terminal/remote-binaries.conf, then terminal/install.sh --refresh-remote
+  bump the pin in ~/development/private/Laptop-MacOs/terminal/remote-binaries.conf, then ~/development/private/Laptop-MacOs/terminal/install.sh --refresh-remote
 
 ══════════════════════════════════════════════════════════
  Open to update · 3
@@ -65,7 +65,7 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
 ══════════════════════════════════════════════════════════
   brew                          33   mac-outdated --install
   brew taps by hand              1   brew untap arthurk/virt-manager
-  xxh remote binaries            1   terminal/install.sh --refresh-remote
+  xxh remote binaries            1   ~/development/private/Laptop-MacOs/terminal/install.sh --refresh-remote
   open to update                 3   open the app (updates on start)
   ────────────────────────────────
   total                         38   33 via --install · 5 by hand
@@ -127,7 +127,7 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
   | brew blocked by macOS | `utm: macOS blocked replacing /Applications/UTM.app (owned by root): allow ghostty in System Settings › Privacy & Security › App Management, then mac-outdated --install` |
   | pipx link conflict | `pipx example-tool: ~/.local/bin/example-tool links elsewhere: rm it, then pipx reinstall example-tool` |
   | held third-party formulae | `yabai: third-party tap, held for review (mac-outdated lists it)` |
-  | check-only step with findings (not vulnerabilities) | `xxh remote binaries: 2 outdated: terminal/install.sh --refresh-remote`, `brew taps: 1 by hand: brew untap nogit/tap` |
+  | check-only step with findings (not vulnerabilities) | `xxh remote binaries: 2 outdated: ~/development/private/Laptop-MacOs/terminal/install.sh --refresh-remote`, `brew taps: 1 by hand: brew untap nogit/tap` |
 
   Nothing to list: `nothing to do by hand`. Both also print after Ctrl-C. Exit code unchanged.
 - `up to date` instead of `installed` when nothing was updated:
@@ -184,7 +184,7 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
 | pipx | `pipx list --json` + `pip index versions` (packages installed from a local path are skipped; non-zero exit with valid JSON -> note `pipx reports a broken package: run pipx reinstall-all`) | `pipx upgrade-all` |
 | uv tools | `uv tool list --outdated` (`none installed` without tools; skipped when uv is missing) | `uv tool upgrade --all` |
 | VS Code extensions | count on the progress line, then a section with every extension and its version (`code --list-extensions --show-versions`), shown also when nothing is outdated; no outdated check | `code --update-extensions` (all) |
-| xxh remote binaries | `~/.xxh/arch/<arch>/VERSIONS` (`tool version` per line, written by `terminal/install.sh`) vs GitHub's latest release (API, then the `releases/latest` page redirect when the API is rate limited); one row per tool, `tool (<arch>)` when the stores differ; no `VERSIONS` -> by hand `run terminal/install.sh --refresh-remote`; no store -> `none stored` | none: bump the pin in `terminal/remote-binaries.conf`, then `terminal/install.sh --refresh-remote` |
+| xxh remote binaries | `~/.xxh/arch/<arch>/VERSIONS` (`tool version` per line, written by `terminal/install.sh`) vs GitHub's latest release (API, then the `releases/latest` page redirect when the API is rate limited); one row per tool, `tool (<arch>)` when the stores differ; no `VERSIONS` -> by hand `run <repo>/terminal/install.sh --refresh-remote` (`<repo>` with `~` for HOME); no store -> `none stored` | none: bump the pin in `<repo>/terminal/remote-binaries.conf`, then `<repo>/terminal/install.sh --refresh-remote` |
 | Sparkle apps | appcast from `SUFeedURL`, only `http(s)` (beta channel skipped; other schemes: a note, not fetched); no `SUFeedURL` (VLC, TeamViewer): the cask that installs the app, as for apps without an updater | none: "Open to update"; no feed and cask without `auto_updates`: `brew install --cask --force <token>` |
 | Apps without an updater | cask that installs the app (see below) | none: `brew install --cask --force <token>` (replaces the older app, settings stay; `--adopt` only takes an identical version); `auto_updates` cask -> "Open to update" |
 | Self-updating apps | apps not from brew, without Sparkle or App Store receipt, on the self-updating list (Chrome, Brave, Firefox, Discord, Signal, Obsidian, Docker, Steam, Zoom, Element, Autodesk Fusion, iStat Menus) or with a managed ID (`com.microsoft.*`, Jamf, ETH, …; not `com.apple.*`); skipped when another source already lists the app. Installed `CFBundleShortVersionString` (else `CFBundleVersion`) vs the cask: by app name, else by a cask whose only package ID is the app's bundle ID (Windows App); a suite cask deleting several apps (Office) only for apps of the same major version. Compared loosely: cut at `,` and ` (`, build stamps (6+ digits) and trailing `.0` dropped, a Chromium major (≥ 100) in front skipped, then only the parts both have. Progress: `N checked, all current` (green), `N to open`, or `check failed` without brew | none: "Open to update", open the app |
