@@ -8,13 +8,13 @@ usage() {
     echo "Usage: fastpi-vpn.sh [toggle|status]"
     echo "  toggle   connect if off, disconnect if on, then print the state (default)"
     echo "  status   print the state only"
-    echo "  Prints ON, OFF or FAILED with the time, e.g. ON · 09:16."
+    echo "  Prints ON, OFF or FAILED with the time, e.g. ON · 09:16:42."
 }
 
 state() { scutil --nc status "$SERVICE" 2>/dev/null | head -n 1; }
 
 report() {  # report <text> <exit code>
-    echo "$1 · $(date +%H:%M)"
+    echo "$1 · $(date +%H:%M:%S)"
     exit "$2"
 }
 

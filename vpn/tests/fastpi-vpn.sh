@@ -32,7 +32,7 @@ echo "afplay $*" >> "$LOG"
 STUB
 cat > "$WORK/bin/date" <<'STUB'
 #!/bin/sh
-echo "09:16"
+case "$1" in +%H:%M:%S) echo "09:16:42" ;; +%H:%M) echo "09:16" ;; *) echo "bad format $1" ;; esac
 STUB
 chmod +x "$WORK/bin/"*
 
@@ -54,7 +54,7 @@ run() {  # run <states...> -- <args...>
 run Disconnected Connecting Connecting Connected --
 check "off: starts" contains "$log" "scutil --nc start fastpi"
 check "off: no stop" eval '! contains "$log" "--nc stop"'
-check "off: Connecting not reported" eq "$out" "ON · 09:16"
+check "off: Connecting not reported" eq "$out" "ON · 09:16:42"
 check "off: exit 0" test "$rc" -eq 0
 check "off: beeps" contains "$log" "afplay /System/Library/Sounds/Tink.aiff"
 
@@ -62,41 +62,41 @@ check "off: beeps" contains "$log" "afplay /System/Library/Sounds/Tink.aiff"
 run Connected Disconnecting Disconnected --
 check "on: stops" contains "$log" "scutil --nc stop fastpi"
 check "on: no start" eval '! contains "$log" "--nc start"'
-check "on: OFF" eq "$out" "OFF · 09:16"
+check "on: OFF" eq "$out" "OFF · 09:16:42"
 check "on: exit 0" test "$rc" -eq 0
 
 # 3. toggle explicitly named
 run Connected Disconnected -- toggle
-check "toggle arg: OFF" eq "$out" "OFF · 09:16"
+check "toggle arg: OFF" eq "$out" "OFF · 09:16:42"
 
 # 4. connect fails: falls back to Disconnected, reported as OFF, not ON
 run Disconnected Connecting Disconnected --
-check "failed connect: OFF" eq "$out" "OFF · 09:16"
+check "failed connect: OFF" eq "$out" "OFF · 09:16:42"
 
 # 5. never settles: FAILED after the wait, exit 1
 FASTPI_VPN_WAIT=2 run Disconnected Connecting --
-check "stuck: FAILED" eq "$out" "FAILED: still Connecting · 09:16"
+check "stuck: FAILED" eq "$out" "FAILED: still Connecting · 09:16:42"
 check "stuck: exit 1" test "$rc" -eq 1
 check "stuck: polls bounded (2 s / 0.5 s)" eq "$(grep -c '^sleep' <<< "$log")" 4
 
 # 6. mid-transition when toggled: Connecting counts as not connected, so it stops nothing and starts
 run Disconnecting Disconnected Connecting Connected --
 check "toggle while Disconnecting: waits, then starts" contains "$log" "scutil --nc start fastpi"
-check "toggle while Disconnecting: ON" eq "$out" "ON · 09:16"
+check "toggle while Disconnecting: ON" eq "$out" "ON · 09:16:42"
 
 # 7. status: reads only, no start/stop, no beep
 run Connected -- status
-check "status on: ON" eq "$out" "ON · 09:16"
+check "status on: ON" eq "$out" "ON · 09:16:42"
 check "status: no start/stop" eval '! contains "$log" "--nc start" && ! contains "$log" "--nc stop"'
 check "status: no beep" eval '! contains "$log" afplay'
 run Disconnected -- status
-check "status off: OFF" eq "$out" "OFF · 09:16"
+check "status off: OFF" eq "$out" "OFF · 09:16:42"
 run Connecting Connected -- status
-check "status Connecting: waits for Connected" eq "$out" "ON · 09:16"
+check "status Connecting: waits for Connected" eq "$out" "ON · 09:16:42"
 
 # 8. missing service
 run none --
-check "missing: message" eq "$out" "FAILED: no VPN service fastpi · 09:16"
+check "missing: message" eq "$out" "FAILED: no VPN service fastpi · 09:16:42"
 check "missing: exit 1" test "$rc" -eq 1
 check "missing: no start" eval '! contains "$log" "--nc start"'
 
