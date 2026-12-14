@@ -16,6 +16,9 @@
 ## homelab-dns, ssh, virt-manager
 - none open
 
+## vpn
+- none open
+
 ## Open questions
 - ❓ Bluetooth battery in the greeting: which devices? Options: all connected devices with a battery value ⭐ (nothing to maintain, new devices show up by themselves) · a fixed list (e.g. only mouse and keyboard; quieter, but a new device needs a config change).
 - ❓ Bluetooth battery in the greeting: format? Options: `Magic Mouse 64%`, one line per device ⭐ (matches fastfetch's own `Battery` line) · all on one line `Mouse 64% · Keyboard 80%` (shorter, gets long with many devices).
@@ -28,6 +31,7 @@
 - ✋ mac-outdated 1.10.0, next `--install`: on the Mac, any folder: `mac-outdated --install` in a narrow Ghostty window; after `Apps to open` come `brew taps`, `brew vulnerabilities`, `Install scripts`, `xxh remote binaries`; xxh shows its outdated rows and a `By hand` line; total ends `· 4 checked`; with `✓ nothing failed`, a new fish shell shows no `software not checked` line. Also from 1.8.0: hints on their own line, no word split. Why: needs admin, not run by Claude.
 - ✋ backdrop-wallpaper, display and wake: plug a display in (new photo within ~2 s) and out (same photo, rescaled); sleep the Mac past an hour and wake it (new photo after unlock). Why: needs hardware and sleep, not testable here.
 - ✋ window-manager 1.5.0, next unknown desk: plug in a screen no `arrange` line covers; screens line up bottom-aligned in their current order, `* arrange default bottom` marked in zones.conf. Why: needs real hardware.
+- ✋ fastpi VPN Shortcut, rebuild once: in Shortcuts.app, "fastpi VPN": delete all 4 actions, add Run Shell Script (shell zsh, input none) `~/bin/fastpi-vpn.sh`, then Show notification with Shell Script Result; run it from Control Center twice, it shows `ON · HH:MM` then `OFF · HH:MM`, matching the WireGuard menu. Then Share → Export File as `~/development/private/Laptop-MacOs/vpn/fastpi-VPN.shortcut` and ask Claude to commit it. Why: Claude can't edit or export Shortcuts.
 
 ## Done
 - ✅ mac-outdated: ETH-licensed App Store apps and root-owned casks, 1.3.0 → [specs/archive/mac-outdated-eth-apps-root-casks.md](specs/archive/mac-outdated-eth-apps-root-casks.md)
@@ -47,3 +51,4 @@
 - ✅ mac-outdated: "waiting for Microsoft AutoUpdate / Jamf" for apps a managed channel updates, 1.9.0 → [specs/archive/mac-outdated-waiting-apps.md](specs/archive/mac-outdated-waiting-apps.md)
 - ✅ window-manager: default arrangement for unmatched screens (`arrange default bottom`), 1.5.0 → [specs/archive/window-manager-default-arrange.md](specs/archive/window-manager-default-arrange.md)
 - ✅ mac-outdated: --install also checks taps, vulnerabilities, install scripts and xxh, and writes the last-check stamp when nothing failed, 1.10.0 → [specs/archive/mac-outdated-install-full-check.md](specs/archive/mac-outdated-install-full-check.md)
+- ✅ vpn: fastpi-vpn, Shortcut logic in the repo, real state after toggle, 1.0.0 → [specs/archive/fastpi-vpn.md](specs/archive/fastpi-vpn.md)

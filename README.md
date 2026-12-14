@@ -14,5 +14,6 @@ Reproducible blueprint for configuring a Mac to my preferences. One folder per t
 | Obsidian | [obsidian/](obsidian/obsidian.md) | CSS snippet for completed tasks |
 | Software updates | [software-updates/](software-updates/software-updates.md) | `mac-outdated`: every outdated app, one install command. Install: `software-updates/install.sh` |
 | Backdrop carousel | [backdrop-carousel/](backdrop-carousel/backdrop-carousel.md) | sync script for a Shortcut. Install: `backdrop-carousel/install.sh` |
+| VPN | [vpn/](vpn/vpn.md) | `fastpi-vpn.sh`: WireGuard toggle for the "fastpi VPN" Shortcut. Install: `vpn/install.sh` |
 | Git multi-account | [multiple-git-accounts/](multiple-git-accounts/multiple-git-accounts.md) | git identity per folder, signing, secret scan |
 | Tests | [tests/](tests/tests.md) | `tests/test-all.sh` runs every offline test and syntax check |
