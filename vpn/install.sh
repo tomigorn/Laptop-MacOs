@@ -13,5 +13,5 @@ ln -sf "$SOURCE" "$TARGET"
 echo "Symlink installed:"
 echo "  $TARGET -> $SOURCE"
 echo
-echo "Shortcut: double-click $SCRIPT_DIR/fastpi-VPN.shortcut, or build it by hand (see vpn.md)."
+echo "Shortcut: build it by hand, see $SCRIPT_DIR/vpn.md."
 echo "$("$TARGET" --version)"
