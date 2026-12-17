@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "formula": "libexample",
+      "version": "1.2.2",
+      "vulnerabilities": [
+        { "id": "CVE-2026-0001", "severity": "HIGH" }
+      ],
+      "patched": []
+    }
+  ],
+  "skipped_formulae": [],
+  "unscanned_formulae": {},
+  "complete": false
+}

@@ -49,8 +49,16 @@ case "$1" in
     if [ "$2" = --json=v2 ]; then [ -f "$FIX/fail-brew-outdated-after" ] && exit 1; cat "$FIX/brew-outdated-after.json" 2>/dev/null || cat "$FIX/brew-outdated-none.json"; else cat "$FIX/brew-outdated.json"; fi ;;
   list) cat "$FIX/brew-list-full.txt" 2>/dev/null ;;
   vulns)
+    k=all; [ "$2" = --fix-available ] && k=fix
+    if [ -f "$FIX/vulns-parallel-check" ]; then
+      touch "$FIX/vulns-started-$k"; o=all; [ $k = all ] && o=fix; i=0
+      while [ ! -f "$FIX/vulns-started-$o" ] && [ "$i" -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+      [ -f "$FIX/vulns-started-$o" ] || touch "$FIX/vulns-sequential"
+    fi
     [ -f "$FIX/fail-brew-vulns" ] && { echo "Error: Unknown command: vulns" >&2; exit 1; }
-    [ -f "$FIX/brew-vulns.json" ] && { cat "$FIX/brew-vulns.json"; exit 1; }
+    [ $k = fix ] && [ -f "$FIX/fail-brew-vulns-fix" ] && { echo "Error: OSV.dev unreachable" >&2; exit 1; }
+    [ $k = fix ] && [ -f "$FIX/brew-vulns-fix.json" ] && { cat "$FIX/brew-vulns-fix.json"; exit 1; }
+    [ $k = all ] && [ -f "$FIX/brew-vulns.json" ] && { cat "$FIX/brew-vulns.json"; exit 1; }
     echo "{\"findings\": [], \"skipped_formulae\": [], \"unscanned_formulae\": []}" ;;
   tap-info) [ -f "$FIX/brew-tap-info.json" ] || exit 1; cat "$FIX/brew-tap-info.json" ;;
   info)
@@ -1005,6 +1013,35 @@ check "vulns: details and blind spot" contains "$out" "details: brew vulns · 3 
 check "vulns: brew's exit 1 is not outdated" equals "$rc" 0
 check "vulns: not in the total" contains "$out" "everything up to date"
 check "vulns: no summary row" no_match "$out" "^ brew vulnerabilities [0-9?]"
+check "vulns: no fix released, tagged" contains "$out" "libexample 1.2.2: 2 high, 1 medium, 1 unknown · no fix released yet"
+check "vulns: both brew vulns calls" equals "$(grep -c '^brew vulns' "$CALLS")" 2
+check "vulns: fix call" has "$(cat "$CALLS")" "^brew vulns --fix-available --json$"
+
+cp "$FIXTURES/vulns-fix-some.json" "$FIX/brew-vulns-fix.json"
+run
+check "vulns: one fix released" contains "$out" "libexample 1.2.2: 2 high, 1 medium, 1 unknown · 1 has a fix released"
+check "vulns: other package still open" contains "$out" "anotherlib 3.0: 1 low · no fix released yet"
+
+cp "$FIXTURES/vulns-fix-more.json" "$FIX/brew-vulns-fix.json"
+run
+check "vulns: several fixes released" contains "$out" "libexample 1.2.2: 2 high, 1 medium, 1 unknown · 2 have a fix released"
+check "vulns: all fixes released" contains "$out" "anotherlib 3.0: 1 low · fix released"
+check "vulns: all fixed, no count" lacks "$out" "anotherlib 3.0: 1 low · 1 has"
+
+rm -f "$FIX/brew-vulns-fix.json"; touch "$FIX/fail-brew-vulns-fix"
+run
+check "vulns: fix call failed, row kept" contains "$out" "libexample 1.2.2: 2 high, 1 medium, 1 unknown"
+check "vulns: fix call failed, no tag" lacks "$out" "fix released"
+check "vulns: fix call failed, details" contains "$out" "details: brew vulns · 3 packages not scanned · not counted as outdated · fix status unknown"
+check "vulns: fix call failed, still notes" has "$out" "^ brew vulnerabilities \.+ 2 notes$"
+check "vulns: fix call failed, exit 0" equals "$rc" 0
+rm -f "$FIX/fail-brew-vulns-fix"
+
+touch "$FIX/vulns-parallel-check"
+run
+check "vulns: both calls run in parallel" test ! -f "$FIX/vulns-sequential"
+check "vulns: parallel run still tagged" contains "$out" "anotherlib 3.0: 1 low · no fix released yet"
+rm -f "$FIX"/vulns-parallel-check "$FIX"/vulns-started-* "$FIX/vulns-sequential"
 
 rm -f "$FIX/brew-vulns.json" "$HOME/.local/state/mac-outdated/last-check"
 touch "$FIX/fail-brew-vulns"

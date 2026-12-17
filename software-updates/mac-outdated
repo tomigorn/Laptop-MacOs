@@ -358,20 +358,34 @@ review_text() {  # review_text <name> <installed> <latest>: what a held formula'
 }
 check_vulns() {
   command -v brew >/dev/null || { note vulns "brew not installed" "skipped (brew not installed)" – "install brew"; return; }
-  local json line
+  local json line fixfile fixpid fixed
+  fixfile=$(tmpfile)
+  brew vulns --fix-available --json > "$fixfile" 2>/dev/null &
+  fixpid=$!
   json=$(brew vulns --json 2>/dev/null)  # exits 1 when it finds something
+  wait "$fixpid"
   jq -e '.findings | type == "array"' <<< "$json" >/dev/null 2>&1 || { note vulns "brew vulns gave no result" "could not check" "?" "run brew vulns"; return; }
+  fixed=$(jq -ce '.findings | map({key: .formula, value: (.vulnerabilities | length)}) | from_entries' "$fixfile" 2>/dev/null) || fixed=null
   local found=""
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     found=1
     note vulns "$line"
-  done < <(jq -r '.findings | map(select(.vulnerabilities | length > 0)) | sort_by(.formula) | .[]
+  done < <(jq -r --argjson fixed "$fixed" '.findings | map(select(.vulnerabilities | length > 0)) | sort_by(.formula) | .[]
     | (.vulnerabilities | map(.severity | ascii_downcase)) as $s
     | "\(.formula) \(.version): " + (["critical", "high", "medium", "low", "unknown"]
-        | map(. as $l | ($s | map(select(. == $l)) | length) as $n | select($n > 0) | "\($n) \($l)") | join(", "))' <<< "$json")
+        | map(. as $l | ($s | map(select(. == $l)) | length) as $n | select($n > 0) | "\($n) \($l)") | join(", "))
+      + (if $fixed == null then ""
+         else ($fixed[.formula] // 0) as $f
+           | if $f == 0 then " · no fix released yet"
+             elif $f >= ($s | length) then " · fix released"
+             elif $f == 1 then " · 1 has a fix released"
+             else " · \($f) have a fix released" end
+         end)' <<< "$json")
   [ -n "$found" ] || { note vulns "no known vulnerabilities" "none known" =; return; }
-  note vulns "details: brew vulns · $(jq '((.skipped_formulae // []) | length) + ((.unscanned_formulae // {}) | length)' <<< "$json") packages not scanned · not counted as outdated" "" i
+  local unknown=""
+  [ "$fixed" != null ] || unknown=" · fix status unknown"
+  note vulns "details: brew vulns · $(jq '((.skipped_formulae // []) | length) + ((.unscanned_formulae // {}) | length)' <<< "$json") packages not scanned · not counted as outdated$unknown" "" i
 }
 check_brew() {
   command -v brew >/dev/null || { note brew "brew not installed" "skipped (brew not installed)" – "install brew"; return; }

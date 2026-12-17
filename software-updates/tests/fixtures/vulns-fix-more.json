@@ -1,0 +1,24 @@
+{
+  "findings": [
+    {
+      "formula": "libexample",
+      "version": "1.2.2",
+      "vulnerabilities": [
+        { "id": "CVE-2026-0001", "severity": "HIGH" },
+        { "id": "CVE-2026-0003", "severity": "MEDIUM" }
+      ],
+      "patched": []
+    },
+    {
+      "formula": "anotherlib",
+      "version": "3.0",
+      "vulnerabilities": [
+        { "id": "CVE-2026-0005", "severity": "LOW" }
+      ],
+      "patched": []
+    }
+  ],
+  "skipped_formulae": [],
+  "unscanned_formulae": {},
+  "complete": false
+}
