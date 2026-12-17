@@ -75,6 +75,7 @@ case "$1" in
     [ -f "$FIX/chown-brew" ] && for i in $(seq 300); do echo "chown: /Applications/Example.app/Contents/f$i: Operation not permitted"; done
     [ -f "$FIX/five-brew" ] && for i in 1 2 3 4 5; do echo "Warning: cask c$i: not upgraded"; done
     printf "==> Upgrading 1 outdated package\n50%%\r100%%\n"
+    [ -f "$FIX/progress-brew" ] && for i in $(seq "$(cat "$FIX/progress-brew")"); do echo "Progress: $i%"; done
     [ -f "$FIX/exit-brew" ] && exit "$(cat "$FIX/exit-brew")"; [ -f "$FIX/fail-brew" ] && exit 1; exit 0 ;;
 esac'
 stub git '[ "$1" = -C ] && [ -f "$2/.ct" ] || exit 128; cat "$2/.ct"'
@@ -82,11 +83,13 @@ stub msupdate '
 case "$1" in
   --list) cat "$FIX/msupdate-list.txt" ;;
   --install)
+    st() { printf "\n\r\033[2K\r%s" "$1"; }  # the real format: each status starts the line, no newline after it
     if [ -f "$FIX/progress-msupdate" ]; then
-      printf "\r\n\r\033[2K\rDetecting and downloading updates...\r\n\n"
-      for i in $(seq "$(cat "$FIX/progress-msupdate")"); do printf "\r\033[2K\rUpdate Assistant: Updating, Installing: [MSWD2019: %d%%]\r\n\n" "$i"; done
-      printf "Update Assistant: Idle, Completed: [MSWD2019]\n\n"
+      st "Detecting and downloading updates..."
+      for i in $(seq "$(cat "$FIX/progress-msupdate")"); do st "Update Assistant: Updating, Installing: [MSWD2019: $i%]"; done
+      st "Update Assistant: Idle, Completed: [MSWD2019]"
     fi
+    [ ! -f "$FIX/script-msupdate" ] || while IFS= read -r l; do st "$l"; done < "$FIX/script-msupdate"
     [ -f "$FIX/exit-msupdate" ] && exit "$(cat "$FIX/exit-msupdate")"; [ -f "$FIX/fail-msupdate" ] && exit 1; exit 0 ;;
 esac'
 stub RemoteUpdateManager '
@@ -1481,24 +1484,71 @@ check "fold: 5 similar lines all shown" contains "$(cat "$WORK/out")" "Warning: 
 check "fold: 5 similar lines no message" lacks "$(cat "$WORK/out")" "more similar lines"
 
 # progress lines with the same prefix: first, a count, last; blank lines dropped
-echo 90 > "$FIX/progress-msupdate"
+echo 90 > "$FIX/progress-brew"
 run --install
-rm -f "$FIX/progress-msupdate"
+rm -f "$FIX/progress-brew"
 term=$(cat "$WORK/out")
-ms=$(sed -n '/── Microsoft AutoUpdate/,/Microsoft AutoUpdate \.\./p' <<< "$term")
-check "progress fold: line before shown" contains "$ms" "Detecting and downloading updates..."
-check "progress fold: first line shown" contains "$ms" "Update Assistant: Updating, Installing: [MSWD2019: 1%]"
-check "progress fold: middle hidden" lacks "$ms" "[MSWD2019: 2%]"
-check "progress fold: message" has "$ms" "^    … 89 progress lines \(full output in log\)$"
-check "progress fold: last line after the message" has "$(grep -A1 '89 progress lines' <<< "$ms")" "^    Update Assistant: Idle, Completed: \[MSWD2019\]$"
-check "progress fold: no blank lines" no_match "$(sed '1d;$d' <<< "$ms")" $'^[ \t\033\[2K\r]*$'
-check "progress fold: log keeps every line" equals "$(grep -c 'Update Assistant: Updating, Installing' "$(logpath)")" 90
-check "progress fold: still installed" has "$out" "Microsoft AutoUpdate \\.+ installed"
-echo 4 > "$FIX/progress-msupdate"
+bs=$(sed -n '/── brew/,/brew \.\./p' <<< "$term")
+check "progress fold: first line shown" contains "$bs" "Progress: 1%"
+check "progress fold: middle hidden" lacks "$bs" "Progress: 2%"
+check "progress fold: message" has "$bs" "^    … 88 progress lines \(full output in log\)$"
+check "progress fold: last line after the message" has "$(grep -A1 '88 progress lines' <<< "$bs")" "^    Progress: 90%$"
+check "progress fold: log keeps the hidden lines" contains "$(cat "$(logpath)")" "    Progress: 2%"
+echo 4 > "$FIX/progress-brew"
+run --install
+rm -f "$FIX/progress-brew"
+check "progress fold: 5 lines all shown" contains "$(cat "$WORK/out")" "Progress: 4%"
+check "progress fold: 5 lines no message" lacks "$(cat "$WORK/out")" "progress lines"
+
+# Microsoft AutoUpdate --install: app names, a line per finished or open app, the raw status only in the log
+printf 'Updates available:\n\tONMC2019  Microsoft OneNote Update 16.115.0 (26110212)\n\tMSWD2019  Microsoft Word Update 16.115.0 (26110212)\n\tOPIM2019  Microsoft Outlook Update 16.115.0 (26110212)\n' > "$FIX/msupdate-list.txt"
+cat > "$FIX/script-msupdate" <<'MS'
+Update Assistant: Idle, Installing: [OPIM2019, ONMC2019: 97%, MSWD2019]
+Update Assistant: Idle, Completed: [ONMC2019], Installing: [OPIM2019, MSWD2019: 45%]
+Update Assistant: Idle, Completed: [ONMC2019], Installing: [OPIM2019, MSWD2019: 46%]
+Update Assistant: Idle, Completed: [ONMC2019, MSWD2019], Installing: [OPIM2019]
+Update Assistant: Idle, Completed: [ONMC2019, MSWD2019], App is Open: [OPIM2019]
+Update Assistant: Idle, Completed: [ONMC2019, MSWD2019], App is Open: [OPIM2019]
+MS
+run --install
+ms=$(sed -n '/── Microsoft AutoUpdate/,/Microsoft AutoUpdate \.\./p' "$WORK/out")
+check "msupdate install: what updates, by name" has "$ms" "^    updating: Microsoft OneNote, Microsoft Word, Microsoft Outlook$"
+check "msupdate install: OneNote done once" equals "$(grep -c '✓ Microsoft OneNote$' <<< "$ms")" 1
+check "msupdate install: Word done" has "$ms" "^    ✓ Microsoft Word$"
+check "msupdate install: open app said once" equals "$(grep -c 'Microsoft Outlook is open: quit it now, its update installs then' <<< "$ms")" 1
+check "msupdate install: no raw status on the terminal" lacks "$ms" "Update Assistant"
+check "msupdate install: no app IDs on the terminal" no_match "$ms" "OPIM2019|MSWD2019|ONMC2019"
+check "msupdate install: no live row without a terminal" lacks "$ms" "↻"
+check "msupdate install: no blank lines" no_match "$(sed '1d;$d' <<< "$ms")" $'^[ \t\033\[2K\r]*$'
+check "msupdate install: log keeps the raw status" equals "$(grep -c 'App is Open: \[OPIM2019\]' "$(logpath)")" 2
+check "msupdate install: open at the end is partly installed" has "$out" "Microsoft AutoUpdate \.+ partly installed: Microsoft Outlook open"
+check "msupdate install: open app under By hand" contains "$out" "Microsoft AutoUpdate: quit Microsoft Outlook, then mac-outdated --install"
+check "msupdate install: open app in the failed list" contains "$out" "Microsoft AutoUpdate (Microsoft Outlook open)"
+check "msupdate install: open app exits 1" equals "$rc" 1
+printf '%s\n' 'Update Assistant: Idle, Completed: [ONMC2019, MSWD2019], Installing: [OPIM2019: 50%]' 'Update Assistant: Idle, Completed: [ONMC2019, MSWD2019, OPIM2019]' >> "$FIX/script-msupdate"
+run --install
+ms=$(sed -n '/── Microsoft AutoUpdate/,/Microsoft AutoUpdate \.\./p' "$WORK/out")
+check "msupdate install: open app closed later gets its done line" has "$(grep -A1 'Microsoft Outlook is open' <<< "$ms")" "^    ✓ Microsoft Outlook$"
+check "msupdate install: closed in time is installed" has "$out" "Microsoft AutoUpdate \.+ installed"
+check "msupdate install: closed in time, no By hand line" lacks "$out" "quit Microsoft Outlook"
+MAC_OUTDATED_LIVE=1 run --install
+check "msupdate live: row with the percentage" contains "$(cat "$WORK/out")" $'\r\033[2K    ↻ Microsoft Word  45%'
+check "msupdate live: row updated in place" contains "$(cat "$WORK/out")" $'\r\033[2K    ↻ Microsoft Word  46%'
+check "msupdate live: row cleared before a fixed line" contains "$(cat "$WORK/out")" $'\r\033[2K    ✓ Microsoft Word\n'
+check "msupdate live: a quit app is back in the row" contains "$(cat "$WORK/out")" $'\r\033[2K    ↻ Microsoft Outlook  50%'
+check "msupdate live: not in the log" lacks "$(cat "$(logpath)")" "↻"
+check "msupdate live: fixed lines in the log" contains "$(cat "$(logpath)")" "    ✓ Microsoft Word"
+COLUMNS=12 MAC_OUTDATED_LIVE=1 run --install
+check "msupdate live: row never wraps" contains "$(cat "$WORK/out")" $'\r\033[2K    ↻ Micro\r'
+rm -f "$FIX/script-msupdate"
+echo 90 > "$FIX/progress-msupdate"
+cp "$FIXTURES/msupdate-list.txt" "$FIX/msupdate-list.txt"
 run --install
 rm -f "$FIX/progress-msupdate"
-check "progress fold: 5 lines all shown" contains "$(cat "$WORK/out")" "[MSWD2019: 4%]"
-check "progress fold: 5 lines no message" lacks "$(cat "$WORK/out")" "progress lines"
+ms=$(sed -n '/── Microsoft AutoUpdate/,/Microsoft AutoUpdate \.\./p' "$WORK/out")
+check "msupdate install: other lines shown" has "$ms" "^    Detecting and downloading updates\.\.\.$"
+check "msupdate install: 90 status lines become one done line" equals "$(grep -c . <<< "$ms")" 5
+check "msupdate install: log keeps every status" equals "$(grep -c 'Update Assistant: Updating, Installing' "$(logpath)")" 90
 
 # a prompt without a newline shows while the tool waits for an answer
 touch "$FIX/prompt-brew"

@@ -16,6 +16,7 @@ MAU_PREFS="$HOME/Library/Preferences/com.microsoft.autoupdate2.plist"
 JAMF_LOG=/var/log/jamf.log
 RECEIPTS=/var/db/receipts
 STDIN_TTY=""
+LIVE=""  # tests: 1 forces the live progress row
 BOOTTIME=""
 APP_DIRS=/Applications:$HOME/Applications
 REPO_ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." 2>/dev/null && pwd -P)
@@ -33,6 +34,7 @@ if [ "${MAC_OUTDATED_TEST:-}" = 1 ]; then  # the tests point these at stubs; nev
     SCRIPT_CMD=${MAC_OUTDATED_SCRIPT:-$SCRIPT_CMD}
   fi
   STDIN_TTY=${MAC_OUTDATED_STDIN_TTY:-}
+  LIVE=${MAC_OUTDATED_LIVE:-}
   BOOTTIME=${MAC_OUTDATED_BOOTTIME:-}
   APP_DIRS=${MAC_OUTDATED_APP_DIRS:-$APP_DIRS}
   SELFSERVICE_CACHE=${MAC_OUTDATED_SELFSERVICE_CACHE:-$SELFSERVICE_CACHE}
@@ -49,7 +51,7 @@ LOG="" LOG_PID="" OUT_FD="" ERR_FD=""
 TMP_DIR=""
 MIN_ADMIN_MINUTES=15
 MIN_STEP_ADMIN_MINUTES=2
-STEP_STATUS=""  # set by an install step instead of its exit code: missing, uptodate, expired, "expires N", foreign, restart, staged, unverified, stilloffered, unconfirmed, "open N", checkfailed, checked
+STEP_STATUS=""  # set by an install step instead of its exit code: missing, uptodate, appopen, expired, "expires N", foreign, restart, staged, unverified, stilloffered, unconfirmed, "open N", checkfailed, checked
 OPEN_FAILED=""
 MACOS_FAILED=""
 MACOS_STAGED=""  # macOS labels still offered after install because they wait for a restart
@@ -1302,12 +1304,84 @@ leftover_backups() {  # leftover_backups <brew upgrade output>: removes brew's l
     fi
   done < <(perl -ne 'print "$1\t$2\n" if /^Error: (\S+?): It seems there is already an App at \x27(.*)\x27\.?$/' "$1")
 }
-install_msupdate() {
+install_msupdate() {  # runs outside indent: a line per app, a live row on a terminal, the raw status only in the log
   [ -x "$MSUPDATE" ] || { STEP_STATUS=missing; return 0; }
-  local list rc
-  list=$("$MSUPDATE" --list 2>&1) || { rc=$?; printf '%s\n' "$list"; return "$rc"; }
-  [ -n "$(parse_msupdate <<< "$list")" ] || { STEP_STATUS=uptodate; return 0; }
-  "$MSUPDATE" --install --wait 600
+  local list rc name id names=() live=0 tfd=1 row=""
+  local -A MAU_NAME=() MAU_STATE=()
+  list=$("$MSUPDATE" --list 2>&1) || { rc=$?; printf '%s\n' "$list" | indent; return "$rc"; }
+  while IFS='|' read -r name _ id; do
+    [ -n "$name" ] || continue
+    name=${MAU_APPS[${id^^}]:-$name}; names+=("$name")
+    [ -z "$id" ] || MAU_NAME[${id^^}]=$name
+  done < <(parse_msupdate <<< "$list")
+  [ "${#names[@]}" -gt 0 ] || { STEP_STATUS=uptodate; return 0; }
+  if [ "$LIVE" = 1 ]; then live=1; tfd=${OUT_FD:-1}
+  elif [ -n "$OUT_FD" ] && [ -t "$OUT_FD" ]; then live=1; tfd=$OUT_FD
+  elif [ -z "$OUT_FD" ] && [ -t 1 ]; then live=1
+  fi
+  list="updating: ${names[0]}"
+  for name in "${names[@]:1}"; do list+=", $name"; done
+  mau_line "$list"
+  mau_read < <("$MSUPDATE" --install --wait 600 2>&1)
+  wait "$!"; rc=$?
+  [ -z "$row" ] || printf '\r\033[2K' >&"$tfd"
+  MAU_OPEN=""
+  for id in "${!MAU_STATE[@]}"; do [ "${MAU_STATE[$id]}" != open ] || MAU_OPEN+="${MAU_OPEN:+, }$(mau_name "$id")"; done
+  [ "$rc" -ne 0 ] || [ -z "$MAU_OPEN" ] || STEP_STATUS=appopen
+  return "$rc"
+}
+mau_name() { printf '%s' "${MAU_NAME[$1]:-${MAU_APPS[$1]:-$1}}"; }
+mau_line() {  # mau_line <text> [colour]: a fixed line; on a terminal it replaces the live row
+  local text=$1
+  [ -z "${2:-}" ] || text=$(c "$2" "$1")
+  if [ "$live" -eq 1 ]; then printf '\r\033[2K    %s\n' "$text" >&"$tfd"; log_only "    $1"; row=""
+  else printf '    %s\n' "$text"; fi
+}
+mau_read() {  # reads msupdate --install: each status starts its line and has no newline after it
+  local raw rc seg
+  while :; do
+    IFS= read -r -t 1 raw; rc=$?
+    while IFS= read -r seg; do
+      seg=$(sed $'s/\033\\[[0-9;?]*[A-Za-z]//g; s/^[ \t]*//; s/[ \t]*$//' <<< "$seg")
+      [ -n "$seg" ] || continue
+      if [[ $seg == "Update Assistant:"* ]]; then log_only "    $seg"; mau_status "${seg#Update Assistant:}"
+      else mau_line "$seg"; fi
+    done <<< "${raw//$'\r'/$'\n'}"
+    [ "$rc" -eq 0 ] || [ "$rc" -gt 128 ] || return 0
+  done
+}
+mau_status() {  # mau_status "<state>, Completed: [A, B], Installing: [C: 45%, D], App is Open: [E]"
+  local s=$1 key items item id pct parts=() pcts=() new
+  while [[ $s =~ ([A-Za-z][A-Za-z ]*):\ \[([^]]*)\] ]]; do
+    key=${BASH_REMATCH[1]} items=${BASH_REMATCH[2]}
+    s=${s#*"${BASH_REMATCH[0]}"}
+    IFS=, read -ra items <<< "$items"
+    for item in "${items[@]}"; do
+      item=${item# } id=${item%%:*} id=${id^^} pct=""
+      [[ $item != *:* ]] || pct=${item##*: }
+      case $key in
+        Completed) [ "${MAU_STATE[$id]:-}" = done ] || { MAU_STATE[$id]=done; mau_line "✓ $(mau_name "$id")"; } ;;
+        "App is Open") [ -n "${MAU_STATE[$id]:-}" ] || { MAU_STATE[$id]=open; mau_line "⚠ $(mau_name "$id") is open: quit it now, its update installs then" 33; } ;;
+        *) [ "${MAU_STATE[$id]:-}" != done ] || continue
+          MAU_STATE[$id]=""
+          parts+=("$(mau_name "$id")"); [ -z "$pct" ] || pcts+=("$(mau_name "$id")  $pct") ;;
+      esac
+    done
+  done
+  [ "$live" -eq 1 ] || return 0
+  [ "${#pcts[@]}" -eq 0 ] || parts=("${pcts[@]}")
+  [ "${#parts[@]}" -gt 0 ] || return 0
+  new="    ↻ ${parts[0]}"
+  for item in "${parts[@]:1}"; do new+=" · $item"; done
+  new=$(mau_fit "$new")
+  [ "$new" != "$row" ] || return 0
+  row=$new
+  printf '\r\033[2K%s' "$row" >&"$tfd"
+}
+mau_fit() {  # mau_fit <text>: cut to one character less than the terminal width, so the live row never wraps
+  local LC_ALL=en_US.UTF-8 cols
+  cols=$(term_cols)
+  if [ -n "$cols" ] && [ "${#1}" -ge "$cols" ]; then printf '%s' "${1:0:cols-1}"; else printf '%s' "$1"; fi
 }
 install_mas() {
   local mas list rc err offers id name bid inst new type state ids=()
@@ -1495,7 +1569,7 @@ result_word() {  # result_word <result>: a badge for what changed or needs you, 
     installed*) r=${r#installed}; [ "$COLOR" -eq 0 ] || r=${r/#,/}; printf '%s%s' "$(badge 42 installed)" "$(c 32 "$r")" ;;
     "up to date") c 2 "$r" ;;
     staged*) c 32 "$r" ;;
-    skipped*|"some updates failed"*|"not verified"*) c 33 "$r" ;;
+    skipped*|"some updates failed"*|"partly installed"*|"not verified"*) c 33 "$r" ;;
     *" to open"*) badge 43 "${r%% · *}"; [[ $r != *" · "* ]] || c 2 " · ${r#* · }" ;;
     *" waiting") c 2 "$r" ;;
     "check failed"*) printf '%s%s' "$(badge 41 "check failed")" "$(c 31 "${r#check failed}")" ;;
@@ -1551,6 +1625,7 @@ install_summary() {
       "skipped (admin"*) n_admin=$((n_admin + 1)) ;;
       failed*) failed+=("${LABELS[$src]} ${r#failed }") ;;
       "some updates failed"*) failed+=("${LABELS[$src]} (some updates failed)") ;;
+      "partly installed"*) failed+=("${LABELS[$src]} (${r#partly installed: })") ;;
       "not verified"*) failed+=("${LABELS[$src]} (not verified)") ;;
       "check failed"*) failed+=("${LABELS[$src]} (check failed)") ;;
     esac
@@ -1593,8 +1668,8 @@ install_mode() {
     if [ "$COLOR" -eq 1 ]; then printf '\n%s\n' "$(bar "$label")"; else printf '\n%s\n' "── $label"; fi
     STEP_STATUS=""
     t0=$SECONDS; log_only "step $src: start $(date +%H:%M:%S)"
-    if [ "$src" = macos ]; then
-      install_macos; rc=$?
+    if [ "$src" = macos ] || [ "$src" = msupdate ]; then
+      "install_$src"; rc=$?
     else
       exec {ifd}> >(trap '' INT; indent); ipid=$!
       "install_$src" >&"$ifd" 2>&1; rc=$?
@@ -1612,6 +1687,8 @@ install_mode() {
         hand "$label: skipped, admin expires in ${STEP_STATUS#expires } min: click Privileges, then mac-outdated --install" ;;
       restart:*) RESULT[$src]="installed, restart required"; hand "$MACOS_STAGED: restart the Mac when it suits you" ;;
       staged:*) RESULT[$src]="staged, restart required"; hand "$MACOS_STAGED: restart the Mac when it suits you" ;;
+      appopen:0) RESULT[$src]="partly installed: $MAU_OPEN open"; FAILED=1
+        hand "$label: quit $MAU_OPEN, then mac-outdated --install" ;;
       unverified:*) RESULT[$src]="installed (not verified: softwareupdate --list failed)" ;;
       open\ *:*) read -r _ n w <<< "$STEP_STATUS"
         RESULT[$src]="$n to open"; [ "$w" -eq 0 ] || RESULT[$src]+=" · $w waiting"; [ "$n" -gt 0 ] || RESULT[$src]="$w waiting" ;;
