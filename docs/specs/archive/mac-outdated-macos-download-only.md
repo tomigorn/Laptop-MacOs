@@ -12,7 +12,7 @@
 - [x] A failing download or install still shows `failed (…)` and exits 1. Verify: test.
 - [x] Docs: `software-updates/software-updates.md` (macOS row, results table, known lines). Verify: read through.
 - [x] Version 1.13.0, tag `mac-outdated-1.13.0`; `mac-outdated --version` shows it. Verify: real command.
-- [ ] Real run: the owner's next `--install` with a macOS update offered: no Ghostty popup, By hand line shown. Verify: owner (needs admin and an offered update).
+- [x] Real run (2026-12-17, macOS 27.3: downloaded, no popup, By hand line shown; `--download` also asks for the owner password): the owner's next `--install` with a macOS update offered: no Ghostty popup, By hand line shown. Verify: owner (needs admin and an offered update).
 
 ## Untouched
 - Check mode (only the text of a downloaded update changes), the admin-time check before the step, the `script -q` pty and its log filter, the other steps.
