@@ -147,9 +147,19 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
 | More than 5 lines in a row with | Shows | Example |
 |---|---|---|
 | the same first word and ending | the first 3, `… N more similar lines (full output in log)` | 300 × `chown: …: Operation not permitted` |
-| the same text before the first `:` | the first, `… N progress lines (full output in log)`, the last | `Update Assistant: …` from `msupdate --install` |
+| the same text before the first `:` | the first, `… N progress lines (full output in log)`, the last | `Progress: 45%` |
 
 - Adobe exit 2 (an update could not be installed, often because an Adobe app is open; details in Adobe's RUM log) shows yellow `some updates failed (Adobe exit 2: …)`, still exit 1; exit 1 is `failed (exit 1)`.
+- Microsoft AutoUpdate shows app names, never `Update Assistant: …` lines or app IDs (those go to the log):
+
+  | Line | When |
+  |---|---|
+  | `updating: Microsoft Word, Microsoft Outlook` | first, from `msupdate --list` |
+  | `↻ Microsoft Word  45%` | terminal only: one live row, rewritten in place, cut to the window width |
+  | `✓ Microsoft Word` | msupdate reports it completed |
+  | `⚠ Microsoft Outlook is open: quit it now, its update installs then` (yellow) | msupdate reports `App is Open`; quit it and the update still finishes in this run |
+
+  Still open when msupdate ends: yellow `partly installed: Microsoft Outlook open`, By hand `quit Microsoft Outlook, then mac-outdated --install`, exit 1.
 - Ctrl-C during `--install` stops the whole run: the current step ends (brew: no cask upgrade after it; no sudo starts after a Ctrl-C), then `interrupted — remaining steps not run`, the summary so far (`interrupted` / `not run`), exit 130. A step ending with 130 counts the same.
 - Every run (check and `--install`) writes its full output without colour codes to `~/.local/state/mac-outdated/logs/<YYYY-MM-DD-HHMMSS>-<check|install>.log` (private: file 0600, dir 0700; a second run in the same second gets `-2`, `-3`, … before the mode); the newest 20 are kept. Temp files live in a private dir under `$TMPDIR`, removed on exit, also after Ctrl-C. Last line on the terminal: `log: <path>`. Log only: first line `mac-outdated <version> · <mode> · <date time>`, per `--install` step `step <src>: start <time>` and `step <src>: end <time>, <N>s, exit <rc>, <result>`, last line `end <time>, <N>s total`. sudo prompts go to the terminal only; `softwareupdate --list` before/after and the known lines of `softwareupdate --install` go to the log, only whole lines of these forms: `Software Update Tool`, `Finding available software`, `Done.`, `No new software available.`, `Downloading <name>`, `Downloading[ <name>]: N%`, `Downloaded: <title>`, `Installing[ <name>]: N%`, `Restart is required to complete installation.`, `Please restart immediately.`, `Restarting…`, `Error downloading <label>: …`, `Failed to download|install …`; `Password:` without what follows. Other echoed text (typed ahead) never; only these lines decide `restart required`.
 - Colours only on a terminal; `NO_COLOR=1` turns them off, `MAC_OUTDATED_COLOR=always` forces them.
@@ -166,7 +176,7 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
 | version rows | name bold, old version dim, new version bold yellow (brew result: bold green `✓` / bold red `✗`); app lines in `Apps to open` and By hand aligned, hint dim; a row wider than the terminal puts every hint of that block on its own line, indented 4 under the name (plain output: always one line) |
 | dim | `up to date`, notes, informational lines; `--install`: stale cask record, ETH-licensed app left to Jamf |
 | green text | `none installed`, `N checked, all current`, `staged, restart required`, `everything up to date`, `✓ nothing failed`; `--install`: leftover backup removed |
-| yellow text | `skipped (…)`, `some updates failed (…)`, `(older version …)`, by-hand hints, summary counts; `--install`: held formula, self-updating cask, ETH Self Service offers |
+| yellow text | `skipped (…)`, `some updates failed (…)`, `partly installed: …`, `(older version …)`, by-hand hints, summary counts; `--install`: held formula, self-updating cask, ETH Self Service offers |
 | red text | `!` rows; `--install`: tool errors (`brew update failed`, `jq not found`, `sudo failed`, …) |
 
 ## Sources
@@ -177,7 +187,7 @@ mac-outdated v1.0.0 · 2026-11-03 11:20
 | brew taps | `brew tap` minus core/cask: by hand when nothing installed comes from the tap (`brew list --full-name`; installed under the tap's old owner counts, e.g. `koekeishiya/formulae/yabai` for `asmvik/formulae`) or its last commit is over 2 years old (`git log` in `brew --repo <tap>`); loads no formula from the tap | none: `brew untap <tap>` |
 | brew vulnerabilities | `brew vulns --json` and, in parallel, `brew vulns --fix-available --json` (OSV.dev; formulae only, some skipped), info only | none |
 | Install scripts | `*.sh` and `install*` files of this repo (found from the script's real path; `.git`, `tests`, `fixtures` skipped) naming `brew install <owner>/<tap>/<name>` or `brew tap <owner>/<tap>` for a tap that is not tapped (comments and `homebrew/*` skipped) | none: fix the script |
-| Microsoft AutoUpdate | `msupdate --list`, lines `<app ID>  <title> Update <version> (<build>)`: app ID -> app (`MSWD2019` Word, `XCEL2019` Excel, `PPT32019` PowerPoint, `OPIM2019` Outlook, `ONMC2019` OneNote, `ONDR18` OneDrive, `MSau04` AutoUpdate, Teams, Defender, Edge, …; unknown ID: the title), installed = the app's `CFBundleShortVersionString`, latest = the title's version (the build only without one) | `msupdate --list` first: no updates -> `up to date`; else `msupdate --install --wait 600` (without a wait it can hang until the MAU window is clicked) |
+| Microsoft AutoUpdate | `msupdate --list`, lines `<app ID>  <title> Update <version> (<build>)`: app ID -> app (`MSWD2019` Word, `XCEL2019` Excel, `PPT32019` PowerPoint, `OPIM2019` Outlook, `ONMC2019` OneNote, `ONDR18` OneDrive, `MSau04` AutoUpdate, Teams, Defender, Edge, …; unknown ID: the title), installed = the app's `CFBundleShortVersionString`, latest = the title's version (the build only without one) | `msupdate --list` first: no updates -> `up to date`; else `msupdate --install --wait 600` (without a wait it can hang until the MAU window is clicked), shown per app (see `--install`) |
 | Adobe | `RemoteUpdateManager --action=list` (needs admin, else a note) | `sudo RemoteUpdateManager --action=install` |
 | App Store | `/opt/homebrew/bin/mas outdated --json` (note if it is missing); ETH-licensed apps: see below | `mas outdated` first: none of your own -> `up to date`; mas not resolving into `/opt/homebrew/Cellar/mas/` -> `skipped (mas not from Homebrew)`, no sudo; else `sudo mas upgrade <ids>`, only apps of your own Apple account (mas needs root to update apps) |
 | macOS | `softwareupdate --list` (labels in `macos-staged`: by hand, `<title>: installed, restart the Mac to finish`) | `softwareupdate --list` first; then `sudo softwareupdate --install --all` through `script -q` (never restarts), `--list` again: results below |
