@@ -7,7 +7,7 @@
 - none open
 
 ## terminal
-- 🔨 xxhc latency benchmark: built and committed; next: itet-ifa-comp01 baseline row, then 3.3.0 bump → [specs/xxhc-benchmark.md](specs/xxhc-benchmark.md)
+- 🔨 xxhc latency benchmark: built and committed; next: itet-ifa-comp01 baseline row, then 3.4.0 bump → [specs/xxhc-benchmark.md](specs/xxhc-benchmark.md)
 - 📋 Bluetooth battery in the greeting: battery % of connected Bluetooth devices (batch backlog)
 
 ## window-manager
@@ -31,8 +31,10 @@
 - ✋ mac-outdated 1.12.0, next `--install` with an Office update pending: on the Mac, any folder: `mac-outdated --install`; the Microsoft AutoUpdate step shows `updating: …` by name, a live `↻ <app>  N%` row, `✓ <app>` per app, and with Outlook open a yellow `⚠ Microsoft Outlook is open: quit it now…`. Why: needs admin and a real Office update, not run by Claude.
 - ✋ backdrop-wallpaper, display and wake: plug a display in (new photo within ~2 s) and out (same photo, rescaled); sleep the Mac past an hour and wake it (new photo after unlock). Why: needs hardware and sleep, not testable here.
 - ✋ window-manager 1.5.0, next unknown desk: plug in a screen no `arrange` line covers; screens line up bottom-aligned in their current order, `* arrange default bottom` marked in zones.conf. Why: needs real hardware.
+- ✋ xxhc root banner live check (3.3.0): in a new Ghostty tab, `xxhc root6`: green "I AM ROOT" banner with a tree above fastfetch; `xxhc itet-ifa-comp01`: none. Why: needs the ETH key in the agent and a real connect.
 
 ## Done
+- ✅ terminal: xxhc root banner ("I AM ROOT" on root aliases), 3.3.0 → [specs/archive/xxhc-root-banner.md](specs/archive/xxhc-root-banner.md)
 - ✅ mac-outdated: ETH-licensed App Store apps and root-owned casks, 1.3.0 → [specs/archive/mac-outdated-eth-apps-root-casks.md](specs/archive/mac-outdated-eth-apps-root-casks.md)
 - ✅ mac-outdated: version check for self-updating and managed apps, 1.4.0 → [specs/archive/mac-outdated-self-updating-versions.md](specs/archive/mac-outdated-self-updating-versions.md)
 - ✅ window-manager: yabai-snap skips placeholder screens, `arrange Home` fixed, 1.3.1

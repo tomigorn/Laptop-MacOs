@@ -127,6 +127,7 @@ The upload happens on every connect because the remote is always wiped on discon
 
 On connect the greeting prints:
 ```
+[root hosts only: green "I AM ROOT" banner with a tree]
 [fastfetch output — OS, CPU, memory, uptime, hostname, distro logo]
 
     Tomigorn's xxhc Terminal Setup — v1.4.2
@@ -135,6 +136,8 @@ On connect the greeting prints:
 tomigorn @ remote-host (myserver) ~
 ›
 ```
+
+**Root banner**: when the alias given to `xxhc` contains `root` (case ignored, e.g. `root6`, `root-itet`), a green "I AM ROOT" block banner with a tree sits above fastfetch; under 80 columns a one-line `🌳 I AM ROOT` badge. It matches the alias, not the hostname (root hosts are named `id-s4d-sNN`). Shown at connect and in `clear-greet`, not after an inner `ssh` hop.
 
 The connect time is measured end to end: the clock starts on the *first line* of
 `xxhc` (before the ControlMaster dial, arch probe, staging-dir probe and history
@@ -400,7 +403,7 @@ The fish session init that runs on the remote. In order:
 3. **ssh-agent attach** — finds an `ssh-agent` socket already running for the user under `/tmp/ssh-*/agent.*` and attaches to it (`SSH_AUTH_SOCK`); loads the keys if the agent is empty; starts a fresh agent only if none exists. xxh's portable fish never sources `/etc/profile.d`, so without this it would miss the host's system ssh-key-handler (`/etc/profile.d/03-ssh-key-handler.sh` on ETH s4d hosts) — and every onward hop (e.g. `ssh opennebula`) and key-dependent command would re-prompt for the key passphrase. This replicates that handler's find/attach logic so `xxhc` sessions reuse the same already-unlocked key as a normal `ssh` login. (`ssh-add -l` exit codes: 0 = has keys, 1 = reachable but empty, 2 = stale socket.)
 4. **PATH** — adds the uploaded `bin/` dir so starship, fastfetch, atuin, and bat are all in PATH
 5. **Starship** — sets `STARSHIP_CONFIG` and initialises the prompt
-6. **Greeting** — defines `fish_greeting` to run fastfetch (through `_xxhc_fastfetch`: when `XXH_TERM_PROGRAM*` came in, it writes `$XDG_CONFIG_HOME/fastfetch/xxhc.jsonc` — fastfetch's default modules, only the terminal line's text replaced — and runs `fastfetch -c` on it, so the Terminal line names the Mac's terminal; values outside `[A-Za-z0-9._ -]` fall back to plain fastfetch), then the version badge, then the connect-time line (from `XXH_CONNECT_START`, already expressed on this host's clock by `xxhc`, so the subtraction compares like with like). The timer is read *last*, so fastfetch's own render cost is inside the reported figure rather than outside it. `clear-greet` and the post-`ssh`-hop re-greet reuse the same pieces minus the timer, which is only meaningful at connect time.
+6. **Greeting** — defines `fish_greeting` to run the root banner (`_xxhc_root_banner`, alias contains `root`), then fastfetch (through `_xxhc_fastfetch`: when `XXH_TERM_PROGRAM*` came in, it writes `$XDG_CONFIG_HOME/fastfetch/xxhc.jsonc` — fastfetch's default modules, only the terminal line's text replaced — and runs `fastfetch -c` on it, so the Terminal line names the Mac's terminal; values outside `[A-Za-z0-9._ -]` fall back to plain fastfetch), then the version badge, then the connect-time line (from `XXH_CONNECT_START`, already expressed on this host's clock by `xxhc`, so the subtraction compares like with like). The timer is read *last*, so fastfetch's own render cost is inside the reported figure rather than outside it. `clear-greet` and the post-`ssh`-hop re-greet reuse the same pieces minus the timer, which is only meaningful at connect time.
 7. **Atuin** — if a preseed file exists in the private staging dir (`_xxhc_stage_dir`, i.e. `$XXH_STAGE_DIR`/`$XDG_RUNTIME_DIR`, not shared `/tmp`), copies it into `$XDG_DATA_HOME/atuin/history.db` before atuin starts so previous session history is available immediately. Then writes a minimal config (`auto_sync = false`, which keeps the direct-SQL merge safe — see "Remote atuin history sync") and initialises atuin.
 8. **`fish_exit` handlers** — two handlers registered in definition order:
    - `_xxhc_export_history`: checkpoints the atuin DB's WAL into the main file (`PRAGMA wal_checkpoint(TRUNCATE)`, when the host has `sqlite3`) and copies it — plus any `-wal`/`-shm` sidecars as a fallback — into the private staging dir (`chmod 600`), under a per-session filename (`$XXH_STAGE_ID`) so `xxhc` can retrieve it after the session ends without concurrent sessions colliding; also removes `fish/generated_completions` to prevent NFS stub files from interfering with `_xxhc_cleanup_home`
