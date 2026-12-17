@@ -112,6 +112,47 @@ function _xxhc_fastfetch
     end
 end
 
+# Root servers announce themselves: the alias typed for xxhc (not the hostname, root hosts are named id-s4d-sNN) contains "root".
+function _xxhc_root_banner
+    string match -qi -- '*root*' "$XXH_SSH_ALIAS"; or return 0
+    set -l bg 2b8a3e
+    if string match -qr '^[0-9]+$' -- "$COLUMNS"; and test $COLUMNS -lt 80
+        echo -n "  "
+        set_color -b $bg ffffff
+        echo -n "  🌳 I AM ROOT  "
+        set_color normal
+        echo ""
+        return 0
+    end
+    set -l text \
+        '                                             ' \
+        '█████    ███  █   █   ████   ███   ███  █████' \
+        '  █     █   █ ██ ██   █   █ █   █ █   █   █  ' \
+        '  █     █████ █ █ █   ████  █   █ █   █   █  ' \
+        '  █     █   █ █   █   █  █  █   █ █   █   █  ' \
+        '█████   █   █ █   █   █   █  ███   ███    █  ' \
+        '                                             '
+    set -l tree \
+        '   ▄███▄   ' \
+        ' ▄███████▄ ' \
+        ' █████████ ' \
+        '  ▀█████▀  ' \
+        '    ███    ' \
+        '    ███    ' \
+        '  ▄▄███▄▄  '
+    for i in (seq 7)
+        set -l leaf b2f2bb
+        test $i -ge 5; and set leaf e0b872
+        echo -n "  "
+        set_color -b $bg ffffff
+        echo -n "  $text[$i]    "
+        set_color -b $bg $leaf
+        echo -n "$tree[$i]  "
+        set_color normal
+        echo ""
+    end
+end
+
 if test -f $CURRENT_DIR/bin/fastfetch
     # The version line, shared by every greeting variant below.
     # Passed in by xxhc (+e XXH_SETUP_VERSION) so the remote greeting matches the Mac.
@@ -150,6 +191,7 @@ if test -f $CURRENT_DIR/bin/fastfetch
     end
 
     function fish_greeting
+        _xxhc_root_banner
         _xxhc_fastfetch
         _xxhc_version_line
         _xxhc_connect_time_line
@@ -161,6 +203,7 @@ if test -f $CURRENT_DIR/bin/fastfetch
     # Plain `clear` is left alone for a fully blank screen.
     function clear-greet --description "clear the screen, then show the greeting"
         command clear
+        _xxhc_root_banner
         _xxhc_fastfetch
         _xxhc_version_line
     end

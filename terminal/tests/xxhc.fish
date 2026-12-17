@@ -191,6 +191,64 @@ check "fastfetch: nothing forwarded -> plain fastfetch" eq (_xxhc_fastfetch) "ar
 set -e XDG_CONFIG_HOME
 rm $WORK/bin/fastfetch
 
+# root banner: alias containing "root" -> big green "I AM ROOT" with a tree; narrow window -> one-line badge
+awk '/^function _xxhc_root_banner/{p=1} p{print} p&&/^end/{exit}' $XXHCONF_SRC > $WORK/root.fish
+check "root banner extracted" test -s $WORK/root.fish
+source $WORK/root.fish
+set -gx COLUMNS 120
+for alias in root6 root-itet ROOT19 user@root7
+    set -gx XXH_SSH_ALIAS $alias
+    set out (_xxhc_root_banner | string collect)
+    check "root banner: $alias -> big banner" has (echo $out | plain | string collect) "█████"
+    check "root banner: $alias -> green background" has "$out" "48;2;43;138;62m"
+end
+set -gx XXH_SSH_ALIAS root6
+set -l rows (_xxhc_root_banner | plain)
+check "root banner: 7 rows" eq (count $rows) 7
+check "root banner: rows of equal width" eq (string length -V -- $rows | sort -u | count) 1
+check "root banner: fits 80 columns" test (string length -V -- $rows[1]) -lt 80
+check "root banner: tree crown" has "$rows" "▄███▄"
+for alias in itet-ifa-comp01 id-s4d-s09.ethz.ch ""
+    set -gx XXH_SSH_ALIAS $alias
+    check "root banner: '$alias' -> nothing" eq (_xxhc_root_banner | string collect) ""
+end
+set -e XXH_SSH_ALIAS
+check "root banner: no alias -> nothing" eq (_xxhc_root_banner | string collect) ""
+set -gx XXH_SSH_ALIAS root6
+set -gx COLUMNS 60
+set rows (_xxhc_root_banner | plain)
+check "root banner: narrow -> one line" eq (count $rows) 1
+check "root banner: narrow -> badge text" has "$rows" "🌳 I AM ROOT"
+check "root banner: narrow badge green" has (_xxhc_root_banner | string collect) "48;2;43;138;62m"
+
+# root banner placement: at connect and in clear-greet, not in the re-greet after an inner ssh
+mkdir -p $WORK/gr/bin
+touch $WORK/gr/bin/fastfetch
+printf '#!/bin/sh\necho CLEARED\n' > $WORK/bin/clear
+chmod +x $WORK/bin/clear
+awk '/^if test -f \$CURRENT_DIR\/bin\/fastfetch$/{p=1} p{print} p&&/^end/{exit}' $XXHCONF_SRC > $WORK/greet.fish
+check "greeting block extracted" test -s $WORK/greet.fish
+set -g CURRENT_DIR $WORK/gr
+source $WORK/greet.fish
+function _xxhc_fastfetch
+    echo FASTFETCH
+end
+set -gx COLUMNS 120
+set out (fish_greeting | plain | string collect)
+check "greeting: banner at connect" has "$out" "▄███▄"
+check "greeting: banner above fastfetch" string match -qr -- '▄███▄[\s\S]*FASTFETCH' "$out"
+set out (clear-greet | plain | string collect)
+check "clear-greet: banner" has "$out" "▄███▄"
+set out (_xxhc_greet_after_ssh 'ssh other' | plain | string collect)
+check "after inner ssh: fastfetch shown" has "$out" FASTFETCH
+check "after inner ssh: no banner" lacks "$out" "▄███▄"
+set -gx XXH_SSH_ALIAS itet-ifa-comp01
+set out (fish_greeting | plain | string collect)
+check "greeting: other host -> no banner" lacks "$out" "▄███▄"
+set -e XXH_SSH_ALIAS COLUMNS
+functions -e fish_greeting clear-greet _xxhc_greet_after_ssh _xxhc_fastfetch
+rm $WORK/bin/clear
+
 # plugin loader: without plugin build dirs, find must not run (it would search the cwd, e.g. a network share under the remote home)
 awk '/^set -l dirs/{p=1} p{print} p&&/^end/{exit}' $XXHCONF_SRC > $WORK/plugins.fish
 check "plugin loader extracted" test -s $WORK/plugins.fish
