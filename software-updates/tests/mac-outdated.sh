@@ -117,8 +117,9 @@ MAC_OUTDATED_MAS_CELLAR="$(cd "$HB/Cellar/mas" && pwd -P)/"
 export MAC_OUTDATED_MAS_CELLAR
 stub softwareupdate '
 case "$1" in
-  --list) [ -f "$FIX/fail-softwareupdate-list" ] && { echo "Cannot connect to the Apple Software Update server." >&2; exit 1; }; cat "$FIX/softwareupdate-list.txt" >&2 ;;
-  --install) if [ -f "$FIX/softwareupdate-install-output.txt" ]; then cat "$FIX/softwareupdate-install-output.txt"; elif [ ! -f "$FIX/su-norestart" ]; then echo "Restart is required to complete installation"; fi; [ -f "$FIX/softwareupdate-after.txt" ] && cp "$FIX/softwareupdate-after.txt" "$FIX/softwareupdate-list.txt"; [ -f "$FIX/fail-softwareupdate-list-after" ] && touch "$FIX/fail-softwareupdate-list"; [ -f "$FIX/fail-softwareupdate" ] && exit 1; exit 0 ;;
+  --list) [ -f "$FIX/fail-softwareupdate-list" ] && { echo "Cannot connect to the Apple Software Update server." >&2; exit 1; }; if [ -f "$FIX/softwareupdate-list.now" ]; then cat "$FIX/softwareupdate-list.now" >&2; else cat "$FIX/softwareupdate-list.txt" >&2; fi ;;
+  --download) [ -f "$FIX/softwareupdate-download-output.txt" ] && cat "$FIX/softwareupdate-download-output.txt"; [ -f "$FIX/fail-softwareupdate-download" ] && exit 1; exit 0 ;;
+  --install) if [ -f "$FIX/softwareupdate-install-output.txt" ]; then cat "$FIX/softwareupdate-install-output.txt"; elif [ ! -f "$FIX/su-norestart" ]; then echo "Restart is required to complete installation"; fi; [ -f "$FIX/softwareupdate-after.txt" ] && cp "$FIX/softwareupdate-after.txt" "$FIX/softwareupdate-list.now"; [ -f "$FIX/fail-softwareupdate-list-after" ] && touch "$FIX/fail-softwareupdate-list"; [ -f "$FIX/fail-softwareupdate" ] && exit 1; exit 0 ;;
 esac'
 stub sw_vers 'echo 27.2'
 stub pipx '
@@ -252,10 +253,10 @@ out="" rc=0
 STAGED="$HOME/.local/state/mac-outdated/macos-staged"
 stage() { printf 'boot %s\nmacOS Golden Gate 27.2.1-27C123\n' "${1:-$MAC_OUTDATED_BOOTTIME}" > "$STAGED"; }  # stage [boot time]
 # every run starts without a staged macOS update: stage right before a run that needs one
-run() { : > "$CALLS"; rm -f "$FIX/privileges-count" "$STAGED"; "$SCRIPT" "$@" > "$WORK/out" 2>&1 < /dev/null; rc=$?; out="$(tr -s ' ' < "$WORK/out")"; }
-run_input() { local input="$1"; shift; : > "$CALLS"; rm -f "$FIX/privileges-count" "$STAGED"; "$SCRIPT" "$@" > "$WORK/out" 2>&1 <<< "$input"; rc=$?; out="$(tr -s ' ' < "$WORK/out")"; }
+run() { : > "$CALLS"; rm -f "$FIX/privileges-count" "$STAGED" "$FIX/softwareupdate-list.now"; "$SCRIPT" "$@" > "$WORK/out" 2>&1 < /dev/null; rc=$?; out="$(tr -s ' ' < "$WORK/out")"; }
+run_input() { local input="$1"; shift; : > "$CALLS"; rm -f "$FIX/privileges-count" "$STAGED" "$FIX/softwareupdate-list.now"; "$SCRIPT" "$@" > "$WORK/out" 2>&1 <<< "$input"; rc=$?; out="$(tr -s ' ' < "$WORK/out")"; }
 calls() { cat "$CALLS"; }
-install_calls() { grep -E '^(sudo|softwareupdate --install|RemoteUpdateManager --action=install|brew (update|upgrade)|msupdate --install|mas upgrade|pipx upgrade-all|uv tool upgrade|code --update-extensions)' "$CALLS"; }
+install_calls() { grep -E '^(sudo|softwareupdate --(install|download)|RemoteUpdateManager --action=install|brew (update|upgrade)|msupdate --install|mas upgrade|pipx upgrade-all|uv tool upgrade|code --update-extensions)' "$CALLS"; }
 
 fails=0
 check() {  # check <name> <condition...>
@@ -271,9 +272,11 @@ tmp_left() { find "$WORK/tmp" -name 'mac-outdated.*' | grep -q .; }
 no_tmp_left() { ! tmp_left; }
 only_allowed_sudo() {
   local bad
-  bad=$(grep '^sudo ' <<< "$1" | grep -vE '^sudo (-v|softwareupdate --install --all|RemoteUpdateManager --action=install|mas upgrade( [0-9]+)*)$')
+  bad=$(grep '^sudo ' <<< "$1" | grep -vE '^sudo (-v|softwareupdate --(install|download) [^-].*|RemoteUpdateManager --action=install|mas upgrade( [0-9]+)*)$')
   [ -z "$bad" ]
 }
+
+HAND="downloaded, restart the Mac to install it (System Settings → General → Software Update → Restart Now)"
 
 # ── check mode: parsers ──────────────────────────────────────────────────────
 fixtures_outdated
@@ -1335,14 +1338,16 @@ msupdate --install --wait 600
 pipx upgrade-all
 uv tool upgrade --all
 code --update-extensions
-sudo softwareupdate --install --all
-softwareupdate --install --all"
+sudo softwareupdate --install Command Line Tools for Xcode-27.2
+softwareupdate --install Command Line Tools for Xcode-27.2
+sudo softwareupdate --download macOS Golden Gate 27.2.1-27C123
+softwareupdate --download macOS Golden Gate 27.2.1-27C123"
 check "admin 20 min: exit 0" equals "$rc" 0
 check "admin 20 min: sudo -v once, short sudo steps first, macOS last" equals "$(install_calls)" "$expected"
 check "admin 20 min: admin re-checked before each sudo step" equals "$(grep -c '^PrivilegesCLI --status' "$CALLS")" 4
 check "admin 20 min: no password-once promise" lacks "$out" "password once"
 check "admin 20 min: sudo hint" contains "$out" "sudo asks again before a step when the last sudo was over a minute ago; the macOS step asks for your sudo password and then the owner password (both your login password)"
-check "admin 20 min: restart required shown" contains "$out" "restart required"
+check "admin 20 min: restart to install shown" contains "$out" "downloaded, restart to install"
 check "admin 20 min: summary" has "$out" "pipx \\.+ installed"
 check "admin 20 min: header" has "$out" "^mac-outdated v$(cat "$HERE/../VERSION") --install · [0-9-]+ [0-9:]+"
 check "admin 20 min: subheader per source" contains "$out" "── brew"
@@ -1365,19 +1370,29 @@ check "install log: softwareupdate --list before and after" has "$(grep -c 'soft
 
 fixtures_outdated; admin_setup admin 20
 run --install
-check "macOS: through script, sudo and softwareupdate by absolute path" has "$(calls)" "^script -q .* $BIN/sudo $BIN/softwareupdate --install --all$"
+check "macOS: through script, sudo and softwareupdate by absolute path" has "$(calls)" "^script -q .* $BIN/sudo $BIN/softwareupdate --install Command Line Tools for Xcode-27.2$"
+check "macOS: restart update only downloaded, through script" has "$(calls)" "^script -q .* $BIN/sudo $BIN/softwareupdate --download macOS Golden Gate 27.2.1-27C123$"
+check "macOS: restart update never installed" no_match "$(calls)" "softwareupdate --install .*macOS Golden Gate"
+check "macOS: no --all" no_match "$(calls)" "softwareupdate .*--all"
 check "macOS: --list before/after only in the log" lacks "$out" "softwareupdate --list before:"
 check "macOS: softwareupdate output on the terminal once" equals "$(grep -c 'Restart is required' "$WORK/out")" 1
-check "macOS: still offered + restart text -> restart required" has "$out" "macOS \.+ installed, restart required"
+check "macOS: installed and downloaded" has "$out" "macOS \.+ installed · downloaded, restart to install$"
+check "macOS: installed and downloaded -> exit 0" equals "$rc" 0
+check "macOS: downloaded -> by hand at the bottom" contains "$(sed -n '/By hand/,$p' "$WORK/out")" "  macOS Golden Gate 27.2.1: $HAND"
+check "macOS: downloaded -> nothing failed" contains "$out" "✓ nothing failed"
 
 fixtures_outdated; admin_setup admin 20
-touch "$FIX/su-norestart"; run --install; rm -f "$FIX/su-norestart"
-check "macOS: still offered, no restart -> failed" has "$out" "macOS \.+ failed \(still offered after install: macOS Golden Gate 27.2.1-27C123; owner password empty or wrong\?\)"
-check "macOS: still offered -> exit 1" equals "$rc" 1
+touch "$FIX/fail-softwareupdate-download"; run --install; rm -f "$FIX/fail-softwareupdate-download"
+check "macOS: download failing -> failed (exit 1)" has "$out" "macOS \.+ failed \(exit 1\)$"
+check "macOS: download failing -> exit 1" equals "$rc" 1
+check "macOS: download failing -> nothing remembered" test ! -e "$STAGED"
+check "macOS: download failing -> no restart line" lacks "$out" "restart the Mac"
 
 fixtures_outdated; admin_setup admin 20
+{ head -4 "$FIXTURES/softwareupdate-list.txt"; sed -n 7,8p "$FIXTURES/softwareupdate-list.txt"; } > "$FIX/softwareupdate-list.txt"
 cp "$FIX/softwareupdate-none.txt" "$FIX/softwareupdate-after.txt"; run --install; rm -f "$FIX/softwareupdate-after.txt"
-check "macOS: gone after install -> installed" has "$out" "macOS \.+ installed$"
+check "macOS: no restart update, gone after install -> installed" has "$out" "macOS \.+ installed$"
+check "macOS: no restart update -> no download" no_match "$(calls)" "softwareupdate --download"
 check "macOS: gone after install -> exit 0" equals "$rc" 0
 
 fixtures_outdated; admin_setup admin 20
@@ -1414,22 +1429,23 @@ log=$(cat "$(logpath)")
 check "typed ahead: not in the log" lacks "$log" "hunter2"
 check "typed ahead: password prompt logged bare" has "$log" "^Password:$"
 check "typed ahead: softwareupdate lines logged" contains "$log" "Downloaded: macOS Golden Gate 27.2.1"
-check "typed ahead: result unchanged" has "$out" "macOS \\.+ installed, restart required$"
+check "typed ahead: result unchanged" has "$out" "macOS \\.+ installed · downloaded, restart to install$"
 fixtures_outdated; admin_setup admin 20
 printf 'Software Update Toolhunter2\nFinding available software\nDownloading macOS 27.2.1: 45%%hunter2\nDownloading macOS 27.2.1: 100.00%%\nDownloading macOS 27.2.1\nDone.\nRestart is required to complete installationhunter2\nRestart is required to complete installation.\n' > "$FIX/softwareupdate-install-output.txt"
 run --install
 log=$(cat "$(logpath)")
 check "typed ahead on a known line: not in the log" lacks "$log" "hunter2"
-check "typed ahead on a known line: exact lines still logged" equals "$(sed -n '/softwareupdate --install output:/,/softwareupdate --list after:/p' <<< "$log" | sed '1d;$d')" "Finding available software
+check "typed ahead on a known line: exact lines still logged" equals "$(sed -n '/softwareupdate --install output:/,/softwareupdate --download output:/p' <<< "$log" | sed '1d;$d')" "Finding available software
 Downloading macOS 27.2.1: 100.00%
 Downloading macOS 27.2.1
 Done.
 Restart is required to complete installation."
 
 fixtures_outdated; admin_setup admin 20
+rm -f "$FIX/softwareupdate-after.txt"
 MAC_OUTDATED_STDIN_TTY='' run --install
 check "macOS: stdin not a terminal -> no script" no_match "$(calls)" '^script '
-check "macOS: stdin not a terminal -> plain sudo" has "$(calls)" '^sudo softwareupdate --install --all$'
+check "macOS: stdin not a terminal -> plain sudo" has "$(calls)" '^sudo softwareupdate --install Command Line Tools for Xcode-27.2$'
 check "macOS: stdin not a terminal, still offered -> not verified" has "$out" "macOS \\.+ not verified \\(still offered, no terminal: restart if macOS asks, else rerun in a terminal\\)$"
 check "macOS: stdin not a terminal, still offered -> exit 1" equals "$rc" 1
 check "macOS: stdin not a terminal, still offered -> counted as failed" has "$out" "total 7 installed · 4 checked · 1 failed"
@@ -1681,7 +1697,7 @@ check "group Ctrl-C: later steps not run" no_match "$(calls)" "^(msupdate --inst
 # Ctrl-C during the admin check before a sudo step: that sudo never starts
 int_on_status() {  # int_on_status <N>: run --install, Ctrl-C at the Nth PrivilegesCLI --status call
   echo "$1" > "$FIX/int-on-status"
-  : > "$CALLS"; rm -f "$FIX/privileges-count" "$STAGED"
+  : > "$CALLS"; rm -f "$FIX/privileges-count" "$STAGED" "$FIX/softwareupdate-list.now"
   set -m
   sh -c 'echo $$ > "$FIX/script-pid"; exec "$0" --install' "$SCRIPT" > "$WORK/out" 2>&1 < /dev/null &
   pid=$!
@@ -1729,7 +1745,7 @@ check "tool exit 3: total" has "$out" "total 7 installed · 4 checked · 1 faile
 touch "$FIX/fail-softwareupdate"
 run --install
 check "macOS failing: exit 1" equals "$rc" 1
-check "macOS failing: no restart line" lacks "$out" "restart required"
+check "macOS failing: no restart line" lacks "$out" "restart the Mac"
 check "macOS failing: Adobe still runs" contains "$(calls)" "RemoteUpdateManager --action=install"
 rm -f "$FIX/fail-softwareupdate"
 
@@ -1856,12 +1872,12 @@ run --install
 check "end: self-updating cask by hand, real app version" contains "$out" "discord 0.0.420 → 0.0.421: open the app, it updates itself"
 
 fixtures_outdated; admin_setup admin 20
-touch "$FIX/su-norestart"; run --install; rm -f "$FIX/su-norestart"
-check "end: failed line names macOS" contains "$out" "✗ failed: macOS (still offered after install: macOS Golden Gate 27.2.1-27C123; owner password empty or wrong?)"
+rm -f "$FIX/softwareupdate-after.txt"; run --install
+check "end: failed line names macOS" contains "$out" "✗ failed: macOS (still offered after install: Command Line Tools for Xcode-27.2)"
 check "end: failed line has the log path" has "$out" "details: .*/logs/.*-install\\.log"
 check "end: failed line has the rerun hint" contains "$out" "rerun: mac-outdated --install"
 check "end: failed, nothing nothing-failed" lacks "$out" "nothing failed"
-touch "$FIX/su-norestart"; MAC_OUTDATED_COLOR=always run --install; rm -f "$FIX/su-norestart"
+MAC_OUTDATED_COLOR=always run --install
 check "end: summary bar red when something failed" grep -qF "$(printf '\033[1;97;48;5;237m\033[1;30;41m %-57s\033[0m' Summary)" "$WORK/out"
 check "end: failed line red badge" grep -qF $'\033[1;30;41m ✗ FAILED \033[0m \033[31mmacOS (still offered' "$WORK/out"
 check "end: failed summary row badge" grep -qE $'macOS +\033\\[1;30;41m FAILED ' "$WORK/out"
@@ -1870,35 +1886,29 @@ fixtures_outdated; admin_setup admin 20
 rm -f "$FIX/softwareupdate-after.txt"
 run --install
 check "macOS: restart + CLT still offered -> failed naming CLT only" has "$out" "macOS \.+ failed \(still offered after install: Command Line Tools for Xcode-27.2\)$"
-check "macOS: mixed -> restart by hand names only the restart label" contains "$(sed -n '/By hand/,$p' "$WORK/out")" "  macOS Golden Gate 27.2.1-27C123: restart the Mac when it suits you"
+check "macOS: mixed -> by hand names only the downloaded update" contains "$(sed -n '/By hand/,$p' "$WORK/out")" "  macOS Golden Gate 27.2.1: $HAND"
 check "macOS: mixed -> CLT not in the restart line" no_match "$out" "Command Line Tools.*: restart the Mac"
 check "macOS: mixed -> exit 1" equals "$rc" 1
 
-fixtures_outdated; admin_setup admin 20
-{ head -4 "$FIXTURES/softwareupdate-list.txt"; sed -n 7,8p "$FIXTURES/softwareupdate-list.txt"; } > "$FIX/softwareupdate-after.txt"
-run --install
-check "macOS: only CLT still offered + restart text -> failed naming CLT" has "$out" "macOS \.+ failed \(still offered after install: Command Line Tools for Xcode-27.2; owner password empty or wrong\?\)$"
-check "macOS: only CLT still offered -> no restart line" lacks "$(sed -n '/By hand/,$p' "$WORK/out")" "restart the Mac"
-
-# staged without the word restart: the "Downloaded: <title>" line counts
+# only a restart update: downloaded, nothing installed
 fixtures_outdated; admin_setup admin 20
 cp "$FIXTURES/softwareupdate-list-downloaded.txt" "$FIX/softwareupdate-list.txt"
-cp "$FIXTURES/softwareupdate-list-downloaded.txt" "$FIX/softwareupdate-after.txt"
-cp "$FIXTURES/softwareupdate-install-downloaded.txt" "$FIX/softwareupdate-install-output.txt"
+printf 'Software Update Tool\nFinding available software\nDownloading macOS 27.2.1\nDownloaded: macOS 27.2.1\nDone.\n' > "$FIX/softwareupdate-download-output.txt"
 run --install
-check "macOS Downloaded line: installed, restart required" has "$out" "macOS \.+ installed, restart required$"
-check "macOS Downloaded line: exit 0" equals "$rc" 0
-check "macOS Downloaded line: restart by hand" contains "$(sed -n '/By hand/,$p' "$WORK/out")" "  macOS 27.2.1-26B131: restart the Mac when it suits you"
-cp "$FIXTURES/softwareupdate-install-downloading.txt" "$FIX/softwareupdate-install-output.txt"
-run --install
-check "macOS only Downloading: failed with the password hint" has "$out" "macOS \.+ failed \(still offered after install: macOS 27.2.1-26B131; owner password empty or wrong\?\)$"
-check "macOS only Downloading: no restart line" lacks "$(sed -n '/By hand/,$p' "$WORK/out")" "restart the Mac"
+check "macOS download only: result" has "$out" "macOS \.+ downloaded, restart to install$"
+check "macOS download only: no install" no_match "$(calls)" "softwareupdate --install"
+check "macOS download only: no second --list" equals "$(grep -c '^softwareupdate --list' "$CALLS")" 1
+check "macOS download only: exit 0" equals "$rc" 0
+check "macOS download only: by hand" contains "$(sed -n '/By hand/,$p' "$WORK/out")" "  macOS 27.2.1: $HAND"
+check "macOS download only: output logged" contains "$(cat "$(logpath)")" "softwareupdate --download output:"
+MAC_OUTDATED_COLOR=always run --install
+rm -f "$FIX/softwareupdate-download-output.txt"
+check "macOS download only: green" grep -q $'\033\\[32mdownloaded, restart to install' "$WORK/out"
 
 fixtures_outdated; admin_setup admin 20
 run --install
-check "end: restart by hand" contains "$out" "macOS Golden Gate 27.2.1-27C123: restart the Mac when it suits you"
-check "end: restart names only the staged label" lacks "$out" "Command Line Tools for Xcode-27.2: restart"
-check "end: restart only -> installed, restart required" has "$out" "macOS \.+ installed, restart required"
+check "end: restart by hand" contains "$out" "macOS Golden Gate 27.2.1: $HAND"
+check "end: restart names only the downloaded update" lacks "$out" "Command Line Tools for Xcode: downloaded"
 
 fixtures_outdated; admin_setup admin 20
 sed "s#/Users/jane#$HOME#g" "$FIXTURES/pipx-upgrade-conflict.txt" > "$FIX/pipx-upgrade.txt"
@@ -2071,7 +2081,7 @@ for n in sudo softwareupdate script mas; do printf '#!/bin/sh\necho "planted %s 
 fixtures_outdated; admin_setup admin 20
 PATH="$WORK/planted:$PATH" run --install
 check "planted on PATH: never run" no_match "$(calls)" "^planted"
-check "planted on PATH: install still ran" contains "$(calls)" "softwareupdate --install --all"
+check "planted on PATH: install still ran" contains "$(calls)" "softwareupdate --download macOS Golden Gate 27.2.1-27C123"
 check "planted on PATH: Homebrew's mas upgraded" contains "$(calls)" "sudo mas upgrade"
 fixtures_outdated
 PATH="$WORK/planted:$PATH" run
@@ -2176,14 +2186,15 @@ check "leftover, app gone: by hand" contains "$(sed -n '/By hand/,$p' "$WORK/out
 
 # ── macOS staged: remembered until restart ──────────────────────────────────
 # staged_run: run, but keeps the staged file
-staged_run() { : > "$CALLS"; rm -f "$FIX/privileges-count"; "$SCRIPT" "$@" > "$WORK/out" 2>&1 < /dev/null; rc=$?; out="$(tr -s ' ' < "$WORK/out")"; }
+staged_run() { : > "$CALLS"; rm -f "$FIX/privileges-count" "$FIX/softwareupdate-list.now"; "$SCRIPT" "$@" > "$WORK/out" 2>&1 < /dev/null; rc=$?; out="$(tr -s ' ' < "$WORK/out")"; }
 fixtures_outdated; admin_setup admin 20
 run --install
 check "staged: file has the boot time, then the staged label" equals "$(cat "$STAGED" 2>/dev/null)" "boot 1700000000
 macOS Golden Gate 27.2.1-27C123"
 check "staged: file is private" equals "$(stat -f %Lp "$STAGED" 2>/dev/null)" 600
+head -6 "$FIXTURES/softwareupdate-list.txt" > "$FIX/softwareupdate-list.txt"
 staged_run
-check "staged check: restart note by hand" contains "$out" "macOS Golden Gate 27.2.1: installed, restart the Mac to finish"
+check "staged check: restart note by hand" contains "$out" "macOS Golden Gate 27.2.1: downloaded, restart the Mac to install it"
 check "staged check: not an outdated row" lacks "$out" "macOS Golden Gate 27.2.1 27.2 → 27.2.1"
 check "staged check: summary by-hand row" has "$out" "^ macOS by hand 1 restart the Mac$"
 check "staged check: no install hint for macOS" no_match "$out" "^ macOS [0-9]+ mac-outdated --install"
@@ -2196,18 +2207,19 @@ check "staged check, nothing else: macOS by hand" has "$out" "macOS \\.+ 1 by ha
 fixtures_outdated; admin_setup admin 20; stage
 head -6 "$FIXTURES/softwareupdate-list.txt" > "$FIX/softwareupdate-list.txt"
 staged_run --install
-check "staged install: no softwareupdate --install" no_match "$(calls)" "softwareupdate --install"
+check "staged install: no softwareupdate --install or --download" no_match "$(calls)" "softwareupdate --(install|download)"
 check "staged install: no script" no_match "$(calls)" "^script "
 check "staged install: result" has "$out" "macOS \\.+ staged, restart required$"
-check "staged install: by hand" contains "$(sed -n '/By hand/,$p' "$WORK/out")" "  macOS Golden Gate 27.2.1-27C123: restart the Mac when it suits you"
+check "staged install: by hand" contains "$(sed -n '/By hand/,$p' "$WORK/out")" "  macOS Golden Gate 27.2.1: $HAND"
 check "staged install: counted as up to date" has "$out" "total 7 installed · 1 up to date"
 check "staged install: exit 0" equals "$rc" 0
 MAC_OUTDATED_COLOR=always staged_run --install
 check "staged install: green" grep -q $'\033\\[32mstaged, restart required' "$WORK/out"
 cp "$FIXTURES/softwareupdate-list.txt" "$FIX/softwareupdate-list.txt"
-touch "$FIX/su-norestart"; staged_run --install; rm -f "$FIX/su-norestart"
-check "staged + new label: installs" contains "$(calls)" "softwareupdate --install --all"
-check "staged + new label: staged one still counts as staged" has "$out" "macOS \\.+ installed, restart required$"
+staged_run --install
+check "staged + new label: installs the new one" contains "$(calls)" "softwareupdate --install Command Line Tools for Xcode-27.2"
+check "staged + new label: no second download" no_match "$(calls)" "softwareupdate --download"
+check "staged + new label: staged one still counts as downloaded" has "$out" "macOS \\.+ installed · downloaded, restart to install$"
 fixtures_outdated; stage
 cp "$FIX/softwareupdate-none.txt" "$FIX/softwareupdate-list.txt"
 staged_run
@@ -2226,14 +2238,20 @@ check "staged before a reboot (check): --install hint" has "$out" "^ macOS 1 mac
 check "staged before a reboot (check): file removed" test ! -e "$STAGED"
 fixtures_outdated; admin_setup admin 20; stage 1600000000
 head -6 "$FIXTURES/softwareupdate-list.txt" > "$FIX/softwareupdate-list.txt"
-touch "$FIX/su-norestart"; staged_run --install; rm -f "$FIX/su-norestart"
-check "staged before a reboot (install): installs" contains "$(calls)" "softwareupdate --install --all"
-check "staged before a reboot (install): not marked staged again" has "$out" "macOS \\.+ failed \\(still offered after install: macOS Golden Gate 27.2.1-27C123; owner password empty or wrong\\?\\)$"
+staged_run --install
+check "staged before a reboot (install): downloads again" contains "$(calls)" "softwareupdate --download macOS Golden Gate 27.2.1-27C123"
+check "staged before a reboot (install): downloaded" has "$out" "macOS \\.+ downloaded, restart to install$"
 fixtures_outdated; admin_setup admin 20
-printf 'Software Update Tool\nFinding available software\nwill restart later\n' > "$FIX/softwareupdate-install-output.txt"
-run --install
-check "restart only in typed text: not staged" has "$out" "macOS \\.+ failed \\(still offered after install: macOS Golden Gate 27.2.1-27C123; owner password empty or wrong\\?\\)$"
-check "restart only in typed text: nothing remembered" test ! -e "$STAGED"
+printf 'Software Update Tool\nFinding available software\nDone.\nFailed to queue update and restart.\n' > "$FIX/softwareupdate-install-output.txt"
+touch "$FIX/fail-softwareupdate"; run --install
+check "restart cancelled: result" has "$out" "macOS \\.+ restart cancelled$"
+check "restart cancelled: not failed" equals "$rc" 0
+check "restart cancelled: logged" contains "$(cat "$(logpath)")" "Failed to queue update and restart."
+check "restart cancelled: by hand" contains "$(sed -n '/By hand/,$p' "$WORK/out")" "  Command Line Tools for Xcode: restart cancelled, restart the Mac to install it (System Settings → General → Software Update → Restart Now)"
+check "restart cancelled: download still runs" contains "$(calls)" "softwareupdate --download macOS Golden Gate 27.2.1-27C123"
+MAC_OUTDATED_COLOR=always run --install; rm -f "$FIX/fail-softwareupdate"
+check "restart cancelled: yellow" grep -q $'\033\\[33mrestart cancelled' "$WORK/out"
+rm -f "$FIX/softwareupdate-install-output.txt"
 rm -f "$STAGED"
 
 # ── install: own lines coloured, tool output plain, brew result per package ─

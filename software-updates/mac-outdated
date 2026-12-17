@@ -51,10 +51,13 @@ LOG="" LOG_PID="" OUT_FD="" ERR_FD=""
 TMP_DIR=""
 MIN_ADMIN_MINUTES=15
 MIN_STEP_ADMIN_MINUTES=2
-STEP_STATUS=""  # set by an install step instead of its exit code: missing, uptodate, appopen, expired, "expires N", foreign, restart, staged, unverified, stilloffered, unconfirmed, "open N", checkfailed, checked
+STEP_STATUS=""  # set by an install step instead of its exit code: missing, uptodate, appopen, expired, "expires N", foreign, staged, downloaded, cancelled, unverified, stilloffered, unconfirmed, "open N", checkfailed, checked
 OPEN_FAILED=""
 MACOS_FAILED=""
-MACOS_STAGED=""  # macOS labels still offered after install because they wait for a restart
+MACOS_READY=""  # titles of macOS updates downloaded and waiting for a restart, one per line
+MACOS_CANCELLED=""  # titles whose install ended with "Failed to queue update and restart", one per line
+MACOS_INSTALLED=0 MACOS_TEXT=""
+RESTART_HINT="restart the Mac to install it (System Settings → General → Software Update → Restart Now)"
 
 SOURCES=(brew taps vulns scripts msupdate adobe mas macos pipx uv vscode xxh sparkle unmanaged self)
 INSTALL_ORDER=(adobe mas brew msupdate pipx uv vscode macos open taps vulns scripts xxh)
@@ -582,7 +585,7 @@ check_macos() {
         t=${line#*Title: }; t=${t%%, Version: *}
         v=${line#*Version: }; v=${v%%,*}
         if [ -n "$label" ] && is_listed "$staged" "$label"; then
-          note macos "${t:-$label}: installed, restart the Mac to finish" "" + "restart the Mac"
+          note macos "${t:-$label}: downloaded, $RESTART_HINT" "" + "restart the Mac"
         else
           inst="?"; [[ $t != macOS* || -z $current ]] || inst=$current
           item macos "$t" "$inst" "$v" "$([[ $line == *"Action: restart"* ]] && echo "restart required")"
@@ -1082,59 +1085,89 @@ still_admin() {  # before each sudo step; unknown time passes, the start already
 }
 
 # ── install_<src>: the tool's exit code; a step that does not run sets STEP_STATUS and returns 0 ──
-install_macos() {
+install_macos() {  # restart updates only download (installing one makes macOS quit every app and restart); the rest installs
   [ -x "$SOFTWAREUPDATE" ] || { STEP_STATUS=missing; return 0; }
-  local list after rc t="" text="" still tty=1 prev offered l
+  local list after rc prev l tty=1 cancelled=0 plain=() restart=() ready=() still=()
   list=$("$SOFTWAREUPDATE" --list 2>&1) || { rc=$?; printf '%s\n' "$list" | indent; return "$rc"; }
   prev=$(staged_offered "$list")
   grep -q 'No new software available' <<< "$list" && { STEP_STATUS=uptodate; return 0; }
-  offered=$(sed -n 's/^\* Label: //p' <<< "$list")
-  if [ -n "$prev" ] && [ -n "$offered" ]; then
-    local all=1 labels=()
-    while IFS= read -r l; do is_listed "$prev" "$l" || all=0; labels+=("$l"); done <<< "$offered"
-    [ "$all" -eq 0 ] || { MACOS_STAGED=$(join_labels "${labels[@]}"); STEP_STATUS=staged; return 0; }
-  fi
+  while IFS= read -r l; do
+    if is_listed "$prev" "$l"; then ready+=("$l")
+    elif grep -A1 -xF "* Label: $l" <<< "$list" | grep -q 'Action: restart'; then restart+=("$l")
+    else plain+=("$l"); fi
+  done < <(sed -n 's/^\* Label: //p' <<< "$list")
+  [ "${#plain[@]}" -gt 0 ] || [ "${#restart[@]}" -gt 0 ] || { [ "${#ready[@]}" -gt 0 ] || { STEP_STATUS=uptodate; return 0; }; macos_ready "${ready[@]}"; STEP_STATUS=staged; return 0; }
   still_admin || return 0
   { echo "softwareupdate --list before:"; printf '%s\n' "$list"; } | log_lines
   [ "$INTERRUPTED" -eq 0 ] || return 130
+  MACOS_TEXT=""
+  if [ "${#plain[@]}" -gt 0 ]; then
+    macos_run --install "${plain[@]}"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+      [ "$rc" -ne 130 ] && grep -qx 'Failed to queue update and restart\.\{0,1\}' <<< "$MACOS_TEXT" || return "$rc"
+      cancelled=1
+    fi
+  fi
+  if [ "${#restart[@]}" -gt 0 ]; then
+    [ "$INTERRUPTED" -eq 0 ] || return 130
+    macos_run --download "${restart[@]}" || return $?
+    ready+=("${restart[@]}")
+    write_staged "${ready[@]}"
+  fi
+  [ "${#ready[@]}" -eq 0 ] || macos_ready "${ready[@]}"
+  if [ "$cancelled" -eq 1 ]; then
+    MACOS_CANCELLED=""
+    for l in "${plain[@]}"; do MACOS_CANCELLED+="$(label_title "$list" "$l")"$'\n'; done
+    STEP_STATUS=cancelled; return 0
+  fi
+  [ "${#plain[@]}" -gt 0 ] || { STEP_STATUS=downloaded; return 0; }
+  after=$("$SOFTWAREUPDATE" --list 2>&1) || { STEP_STATUS=unverified; return 0; }
+  { echo "softwareupdate --list after:"; printf '%s\n' "$after"; } | log_lines
+  for l in "${plain[@]}"; do grep -qxF "* Label: $l" <<< "$after" && still+=("$l"); done
+  if [ "${#still[@]}" -eq 0 ]; then
+    [ "${#ready[@]}" -eq 0 ] || { MACOS_INSTALLED=1; STEP_STATUS=downloaded; }
+    return 0
+  fi
+  [ "$tty" -eq 1 ] || { STEP_STATUS=unconfirmed; return 1; }
+  MACOS_FAILED=$(join_labels "${still[@]}")
+  [ "${#ready[@]}" -gt 0 ] || MACOS_FAILED+="; owner password empty or wrong?"
+  STEP_STATUS=stilloffered
+  return 1
+}
+macos_run() {  # macos_run <--install|--download> <label>...: through script on a terminal, its known lines logged and kept in MACOS_TEXT
+  local t rc text
   if { [ -t 0 ] || [ "$STDIN_TTY" = 1 ]; } && [ -x "$SCRIPT_CMD" ] && t=$(tmpfile); then
-    to_terminal "$SCRIPT_CMD" -q "$t" "$SUDO" "$SOFTWAREUPDATE" --install --all; rc=$?
+    to_terminal "$SCRIPT_CMD" -q "$t" "$SUDO" "$SOFTWAREUPDATE" "$@"; rc=$?
     # in raw mode Ctrl-C goes into the pty, not to our INT trap; at the sudo prompt script exits 1
     [ "$rc" -ne 0 ] && LC_ALL=C grep -qE $'\x03|\\^C' "$t" && rc=130
     text=$(LC_ALL=C tr -d '\004\010' < "$t" | tr '\r' '\n' | sed -e $'s/\x1b\\[[0-9;?]*[A-Za-z]//g' -e 's/\^D//g' | grep -v '^[[:space:]]*$' | uniq)
     rm -f "$t"
     text=$(known_lines <<< "$text")
-    { echo "softwareupdate --install output:"; printf '%s\n' "$text"; } | log_lines
+    { echo "softwareupdate $1 output:"; printf '%s\n' "$text"; } | log_lines
+    MACOS_TEXT+="$text"$'\n'
   else
-    to_terminal "$SUDO" "$SOFTWAREUPDATE" --install --all; rc=$?; tty=0
+    to_terminal "$SUDO" "$SOFTWAREUPDATE" "$@"; rc=$?; tty=0
   fi
-  [ "$rc" -eq 0 ] || return "$rc"
-  after=$("$SOFTWAREUPDATE" --list 2>&1) || { STEP_STATUS=unverified; return 0; }
-  { echo "softwareupdate --list after:"; printf '%s\n' "$after"; } | log_lines
-  still=$(labels_still_offered "$list" "$after")
-  [ -n "$still" ] || return 0
-  [ "$tty" -eq 1 ] || { STEP_STATUS=unconfirmed; return 1; }
-  local staged=() other=() entry title
-  while IFS= read -r t; do
-    entry=$(grep -A1 -xF "* Label: $t" <<< "$list")
-    title=$(sed -n 's/^[[:space:]]*Title: \([^,]*\),.*/\1/p' <<< "$entry")
-    if grep -q 'Action: restart' <<< "$entry" && { is_listed "$prev" "$t" || grep -qi restart <<< "$text" || has_downloaded "$text" "$title"; }; then staged+=("$t"); else other+=("$t"); fi
-  done <<< "$still"
-  [ "${#staged[@]}" -eq 0 ] || { MACOS_STAGED=$(join_labels "${staged[@]}"); write_staged "${staged[@]}"; }
-  [ "${#other[@]}" -gt 0 ] || { STEP_STATUS=restart; return 0; }
-  MACOS_FAILED=$(join_labels "${other[@]}")
-  [ "${#staged[@]}" -gt 0 ] || MACOS_FAILED+="; owner password empty or wrong?"
-  STEP_STATUS=stilloffered
-  return 1
+  return "$rc"
+}
+macos_ready() {  # macos_ready <label>...: their titles into MACOS_READY, for the By hand lines
+  local l
+  MACOS_READY=""
+  for l; do MACOS_READY+="$(label_title "$list" "$l")"$'\n'; done
+}
+label_title() {  # label_title <softwareupdate --list> <label>: the title of the label, else the label
+  local t
+  t=$(grep -A1 -xF "* Label: $2" <<< "$1" | sed -n 's/^[[:space:]]*Title: \([^,]*\),.*/\1/p')
+  printf '%s' "${t:-$2}"
 }
 known_lines() {  # the pty echoes typed text: only softwareupdate's own lines reach the log, a password prompt without anything after it
   awk '/^Password:/ { print "Password:"; next }
     /^Software Update Tool$/ || /^Finding available software$/ || /^Done\.?$/ || /^No new software available\.?$/ { print; next }
     /^Downloading [^:]+$/ || /^Downloading( .+)?: [0-9.]+%$/ || /^Downloaded: [^[:cntrl:]]+$/ || /^Installing( .+)?: [0-9.]+%$/ { print; next }
     /^Restart is required to complete installation\.?$/ || /^Please restart immediately\.?$/ || /^Restarting\.*$/ { print; next }
+    /^(Downloaded|Installing|Done with) [^:[:cntrl:]]+$/ || /^Failed to queue update and restart\.?$/ { print; next }
     /^Error downloading [^:]+: [^[:cntrl:]]+$/ || /^Failed to (download|install) [^[:cntrl:]]+$/'
 }
-has_downloaded() { [ -n "$2" ] && awk -v l="Downloaded: $2" '{ sub(/[[:space:]]+$/, "") } $0 == l { f = 1 } END { exit !f }' <<< "$1"; }  # has_downloaded <transcript> <title>
 join_labels() { local out=$1 l; shift; for l in "$@"; do out+=", $l"; done; printf '%s' "$out"; }
 to_terminal() {  # past the log pipe, so sudo puts the terminal in raw mode and its prompts stay hidden
   if [ -n "$OUT_FD" ]; then "$@" 1>&"$OUT_FD" 2>&"$ERR_FD"; else "$@"; fi
@@ -1568,7 +1601,8 @@ result_word() {  # result_word <result>: a badge for what changed or needs you, 
   case $r in
     installed*) r=${r#installed}; [ "$COLOR" -eq 0 ] || r=${r/#,/}; printf '%s%s' "$(badge 42 installed)" "$(c 32 "$r")" ;;
     "up to date") c 2 "$r" ;;
-    staged*) c 32 "$r" ;;
+    staged*|downloaded*) c 32 "$r" ;;
+    "restart cancelled") c 33 "$r" ;;
     skipped*|"some updates failed"*|"partly installed"*|"not verified"*) c 33 "$r" ;;
     *" to open"*) badge 43 "${r%% · *}"; [[ $r != *" · "* ]] || c 2 " · ${r#* · }" ;;
     *" waiting") c 2 "$r" ;;
@@ -1583,7 +1617,7 @@ install_summary() {
   local src r word n_inst=0 n_up=0 n_chk=0 n_fail=0 n_skip=0 n_int=0 n_not=0 n_open=0 n_wait=0 tint='1;30;42'
   for src in "${INSTALL_ORDER[@]}"; do
     case ${RESULT[$src]:-not run} in
-      installed*|"up to date"|staged*|skipped*|*" to open"*|*" waiting"|checked) ;;
+      installed*|"up to date"|staged*|downloaded*|"restart cancelled"|skipped*|*" to open"*|*" waiting"|checked) ;;
       *) tint='1;30;41' ;;
     esac
   done
@@ -1592,7 +1626,7 @@ install_summary() {
     r=${RESULT[$src]:-not run}
     case $r in
       installed*) n_inst=$((n_inst + 1)) ;;
-      "up to date"|staged*) n_up=$((n_up + 1)) ;;
+      "up to date"|staged*|downloaded*|"restart cancelled") n_up=$((n_up + 1)) ;;
       checked) n_chk=$((n_chk + 1)) ;;
       skipped*) n_skip=$((n_skip + 1)) ;;
       interrupted) n_int=$((n_int + 1)) ;;
@@ -1660,7 +1694,7 @@ install_mode() {
   echo "  sudo asks again before a step when the last sudo was over a minute ago; the macOS step asks for your sudo password and then the owner password (both your login password)"
   "$SUDO" -v || { c 31 "sudo failed"; echo; exit 2; }
   trap 'INTERRUPTED=1' INT  # the step ends first, then the loop stops from the main shell's own stdout
-  local src rc label word t0 ifd ipid n w
+  local src rc label word t0 ifd ipid n w t
   for src in "${INSTALL_ORDER[@]}"; do
     [ "$INTERRUPTED" -eq 0 ] || install_abort
     label=${LABELS[$src]}
@@ -1685,8 +1719,9 @@ install_mode() {
         hand "$label: skipped, admin expired: click Privileges, then mac-outdated --install" ;;
       expires*) RESULT[$src]="skipped (admin expires in ${STEP_STATUS#expires } min: click Privileges and rerun)"; FAILED=1
         hand "$label: skipped, admin expires in ${STEP_STATUS#expires } min: click Privileges, then mac-outdated --install" ;;
-      restart:*) RESULT[$src]="installed, restart required"; hand "$MACOS_STAGED: restart the Mac when it suits you" ;;
-      staged:*) RESULT[$src]="staged, restart required"; hand "$MACOS_STAGED: restart the Mac when it suits you" ;;
+      staged:*) RESULT[$src]="staged, restart required" ;;
+      downloaded:*) RESULT[$src]="downloaded, restart to install"; [ "$MACOS_INSTALLED" -eq 0 ] || RESULT[$src]="installed · ${RESULT[$src]}" ;;
+      cancelled:*) RESULT[$src]="restart cancelled" ;;
       appopen:0) RESULT[$src]="partly installed: $MAU_OPEN open"; FAILED=1
         hand "$label: quit $MAU_OPEN, then mac-outdated --install" ;;
       unverified:*) RESULT[$src]="installed (not verified: softwareupdate --list failed)" ;;
@@ -1694,8 +1729,7 @@ install_mode() {
         RESULT[$src]="$n to open"; [ "$w" -eq 0 ] || RESULT[$src]+=" · $w waiting"; [ "$n" -gt 0 ] || RESULT[$src]="$w waiting" ;;
       checkfailed:*) RESULT[$src]="check failed ($OPEN_FAILED)"; FAILED=1 ;;
       checked:*) RESULT[$src]=checked ;;
-      stilloffered:*) RESULT[$src]="failed (still offered after install: $MACOS_FAILED)"; FAILED=1
-        [ -z "$MACOS_STAGED" ] || hand "$MACOS_STAGED: restart the Mac when it suits you" ;;
+      stilloffered:*) RESULT[$src]="failed (still offered after install: $MACOS_FAILED)"; FAILED=1 ;;
       unconfirmed:*) RESULT[$src]="not verified (still offered, no terminal: restart if macOS asks, else rerun in a terminal)"; FAILED=1 ;;
       :0) RESULT[$src]=installed ;;
       :130) RESULT[$src]=interrupted ;;
@@ -1703,6 +1737,10 @@ install_mode() {
           else RESULT[$src]="failed (exit $rc)"; fi; FAILED=1 ;;
       *) RESULT[$src]="failed (exit $rc)"; FAILED=1 ;;
     esac
+    if [ "$src" = macos ]; then
+      while IFS= read -r t; do [ -z "$t" ] || hand "$t: restart cancelled, $RESTART_HINT"; done <<< "$MACOS_CANCELLED"
+      while IFS= read -r t; do [ -z "$t" ] || hand "$t: downloaded, $RESTART_HINT"; done <<< "$MACOS_READY"
+    fi
     log_only "step $src: end $(date +%H:%M:%S), $((SECONDS - t0))s, exit $rc, ${RESULT[$src]}"
     progress_start "$label"
     printf '%s\n' "$(step_word "$src")"
