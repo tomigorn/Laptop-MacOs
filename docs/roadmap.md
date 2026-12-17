@@ -50,4 +50,5 @@
 - ✅ mac-outdated: "waiting for Microsoft AutoUpdate / Jamf" for apps a managed channel updates, 1.9.0 → [specs/archive/mac-outdated-waiting-apps.md](specs/archive/mac-outdated-waiting-apps.md)
 - ✅ window-manager: default arrangement for unmatched screens (`arrange default bottom`), 1.5.0 → [specs/archive/window-manager-default-arrange.md](specs/archive/window-manager-default-arrange.md)
 - ✅ mac-outdated: --install also checks taps, vulnerabilities, install scripts and xxh, and writes the last-check stamp when nothing failed, 1.10.0 → [specs/archive/mac-outdated-install-full-check.md](specs/archive/mac-outdated-install-full-check.md)
+- ✅ mac-outdated: vulnerability rows tagged by released fix, 1.11.0 → [specs/archive/mac-outdated-vuln-fix-tag.md](specs/archive/mac-outdated-vuln-fix-tag.md)
 - ✅ vpn: fastpi-vpn, Shortcut logic in the repo, real state after toggle, 1.0.0 → [specs/archive/fastpi-vpn.md](specs/archive/fastpi-vpn.md)
