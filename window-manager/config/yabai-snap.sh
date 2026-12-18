@@ -473,15 +473,21 @@ window_unmoved() {
 
 # cross <east|west> <zone if it can't leave this display> <first|last zone over there>
 cross() {
-  local err ndi z=0
+  local err ndi pos z=0
   if ! err="$("$YABAI" -m window "$wid" --display "$1" 2>&1)"; then
     note "window $wid ($app) --display $1 failed: $err"
     snap "$2"
     return 0
   fi
   ndi="$("$YABAI" -m query --windows --window "$wid" | "$JQ" '.display')"
+  # macOS 27.3 ignores --display without an error; a plain move onto the other screen still works.
+  if [ "$ndi" = "$di" ] && pos="$("$YABAI" -m query --displays --display "$1" 2>/dev/null | "$JQ" -r '"\(.frame.x | floor):\(.frame.y | floor)"')" && [ -n "$pos" ]; then
+    "$YABAI" -m window "$wid" --move "abs:$pos" 2>/dev/null || true
+    ndi="$("$YABAI" -m query --windows --window "$wid" | "$JQ" '.display')"
+    [ "$ndi" = "$di" ] || note "window $wid ($app) moved by --move abs after --display $1 did nothing"
+  fi
   if [ "$ndi" = "$di" ]; then
-    note "window $wid ($app) still on display $di after --display $1"
+    note "window $wid ($app) still on display $di after --display $1 and --move"
     snap "$2"
     return 0
   fi

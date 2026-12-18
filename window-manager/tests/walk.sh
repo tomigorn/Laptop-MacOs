@@ -12,6 +12,13 @@ cat > "$WORK/bin/yabai" <<'EOF'
 #!/bin/sh
 case "$*" in
   "-m query --displays") cat "$FIXTURE_DISPLAYS" ;;
+  "-m query --displays --display "*)
+    read -r d x w < "$FIXTURE_STATE"
+    case "$d:$*" in
+      1:*east) printf '{"index":2,"frame":{"x":1470.0000,"y":-484.0000,"w":3440.0000,"h":1440.0000}}' ;;
+      2:*west) printf '{"index":1,"frame":{"x":0.0000,"y":0.0000,"w":1470.0000,"h":956.0000}}' ;;
+      *) echo "could not locate the display." >&2; exit 1 ;;
+    esac ;;
   "-m query --windows --window"*)
     if [ -n "${NO_WINDOW:-}" ]; then echo "could not retrieve window details." >&2; exit 1; fi
     read -r d x w < "$FIXTURE_STATE"
@@ -25,6 +32,11 @@ case "$*" in
         [ -n "${STAYS:-}" ] || case "$*" in
           *east*) echo "2 $x $w" > "$FIXTURE_STATE" ;;
           *west*) echo "1 $x $w" > "$FIXTURE_STATE" ;;
+        esac ;;
+      *"--move abs:"*)
+        [ -n "${MOVE_STAYS:-}" ] || case "$*" in
+          *abs:0:*) echo "1 0 $w" > "$FIXTURE_STATE" ;;
+          *) echo "2 1470 $w" > "$FIXTURE_STATE" ;;
         esac ;;
       *"--grid "*) [ -z "${GRID_FRAME:-}" ] || echo "$d $GRID_FRAME" > "$FIXTURE_STATE" ;;
     esac ;;
@@ -83,9 +95,13 @@ suite() {
   check "$v no screen west keeps the zone" same "$(moves)" $'--display west\n--grid '"$MAC_L"
 
   at 1 735 735; STAYS=1 snap right
-  check "$v accepted move that stays keeps the zone, right" same "$(moves)" $'--display east\n--grid '"$MAC_R"
+  check "$v ignored --display falls back to --move, right" same "$(moves)" $'--display east\n--move abs:1470:-484\n--grid '"$HP_L"$'\n--focus 42'
   at 2 1470 2236; STAYS=1 snap left
-  check "$v accepted move that stays keeps the zone, left" same "$(moves)" $'--display west\n--grid '"$HP_L"
+  check "$v ignored --display falls back to --move, left" same "$(moves)" $'--display west\n--move abs:0:0\n--grid '"$MAC_R"$'\n--focus 42'
+  at 1 735 735; STAYS=1 MOVE_STAYS=1 snap right
+  check "$v window that stays after both keeps the zone, right" same "$(moves)" $'--display east\n--move abs:1470:-484\n--grid '"$MAC_R"
+  at 2 1470 2236; STAYS=1 MOVE_STAYS=1 snap left
+  check "$v window that stays after both keeps the zone, left" same "$(moves)" $'--display west\n--move abs:0:0\n--grid '"$HP_L"
 
   at 1 0 1470; GRID_FRAME="735 735" snap right
   check "$v filled window goes to the right zone here" same "$(moves)" "--grid $MAC_R"

@@ -34,6 +34,7 @@
 - ✋ xxhc root banner live check (3.3.0): in a new Ghostty tab, `xxhc root6`: green "I AM ROOT" banner with a tree above fastfetch; `xxhc itet-ifa-comp01`: none. Why: needs the ETH key in the agent and a real connect.
 
 ## Done
+- ✅ window-manager: cross-screen moves on macOS 27.3 (`--move abs` fallback), 1.5.1 → [specs/archive/window-manager-cross-display-fallback.md](specs/archive/window-manager-cross-display-fallback.md)
 - ✅ terminal: xxhc root banner ("I AM ROOT" on root aliases), 3.3.0 → [specs/archive/xxhc-root-banner.md](specs/archive/xxhc-root-banner.md)
 - ✅ mac-outdated: ETH-licensed App Store apps and root-owned casks, 1.3.0 → [specs/archive/mac-outdated-eth-apps-root-casks.md](specs/archive/mac-outdated-eth-apps-root-casks.md)
 - ✅ mac-outdated: version check for self-updating and managed apps, 1.4.0 → [specs/archive/mac-outdated-self-updating-versions.md](specs/archive/mac-outdated-self-updating-versions.md)

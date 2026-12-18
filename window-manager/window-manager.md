@@ -182,7 +182,7 @@ Columns: `idx` is yabai's display index, `layout` the zone sizes the screen reso
   - resolves the window's display **UUID → name → layout** from `zones.conf`, falling back to a `model` rule (via `ioreg`), auto-registering any unknown connected monitors without one,
   - figures out which zone the window currently occupies (by position **and**
     width, so a filled window matches nothing),
-  - snaps to the next/previous zone, crossing displays only at the real edge,
+  - snaps to the next/previous zone, crossing displays only at the real edge (if `--display` leaves the window in place, as on macOS 27.3, it moves it with `--move abs` onto that screen),
   - then sets the window's bottom edge to the screen bottom minus `bottom` (yabai often misses the Dock),
   - and, as `yabai-snap.sh connected`, writes `connected.txt`; as `yabai-snap.sh arrange`, places the screens (see above).
 
