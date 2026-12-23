@@ -256,6 +256,16 @@ Every evaluation writes one line, e.g.:
 The log self-rotates at 64 KB to `homelab-dns.log.1` (capped ~128 KB total),
 so it never grows unbounded — no `newsyslog`/logrotate needed.
 
+### DNS right, but a site still acts as if you're outside
+
+Seen 2026-12-23: DNS already `192.168.1.2`, yet Authentik on `sso.holy-grail.ch` still showed the VPN-only apps as out of network. Brave kept reusing connections it opened while the name still resolved to the public IP, so requests went out and back in and Authentik saw an outside address.
+
+| Check | Command / step |
+|---|---|
+| What the Mac resolves | `dscacheutil -q host -a name sso.holy-grail.ch` → `192.168.1.2` |
+| Where Brave is connected | `lsof -nP -iTCP:443 -sTCP:ESTABLISHED \| grep -i brave` → any connection to the home's public IP (`dig +short holy-grail.ch`) on `:443` = old path |
+| Fix | `brave://net-internals/#dns` → Clear host cache, `brave://net-internals/#sockets` → Flush socket pools, reload (or quit Brave with ⌘Q) |
+
 ## Uninstall
 
 ```sh
