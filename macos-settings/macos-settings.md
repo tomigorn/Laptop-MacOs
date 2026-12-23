@@ -122,4 +122,4 @@ How they divide up:
 
 ## Install / tests
 
-Manual settings, no installer. `dock-add-spacer.sh` adds a Dock spacer (changes Dock defaults and restarts the Dock; run by hand). No tests.
+Manual settings, no installer. After a macOS update, `after-update` compares the readable ones with [after-update/baseline.conf](../after-update/baseline.conf) and lists the rest as a by-hand checklist. `dock-add-spacer.sh` adds a Dock spacer (changes Dock defaults and restarts the Dock; run by hand). No tests.

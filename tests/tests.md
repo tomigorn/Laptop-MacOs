@@ -3,6 +3,7 @@
 | Command | What |
 |---|---|
 | `tests/test-all.sh` | every `*/tests/*` script (offline), then `-n` syntax check and shellcheck of all scripts; works from any cwd |
+| `after-update` | live, read-only check of every tool and setting on this Mac (runs `test-all.sh` first), see [after-update](../after-update/after-update.md) |
 | `terminal/tests/concurrent-sessions.fish <host>` | live: needs a reachable remote host, about 90 s, not part of `test-all.sh` |
 
 `test-all.sh` is also the smoke test after every change on this Mac. It prints `passed: N  failed: M` and exits 1 on any failure.
@@ -11,6 +12,7 @@
 
 | Folder | Tests |
 |---|---|
+| `after-update/` | `after-update.sh` |
 | `backdrop-carousel/` | `sync.sh` |
 | `homelab-dns/` | `homelab-dns.sh` |
 | `software-updates/` | `mac-outdated.sh` |
