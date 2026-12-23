@@ -29,7 +29,13 @@ fingerprint() {
 }
 
 # Evaluate once at startup (covers boot and daemon (re)load).
+# A network that comes up during the boot run sends its route events before the monitor below starts, so compare and re-run here.
+state=$(fingerprint)
 run boot
+if [ "$(fingerprint)" != "${state}" ]; then
+    sleep "${SETTLE}"
+    run change
+fi
 state=$(fingerprint)
 
 last=0

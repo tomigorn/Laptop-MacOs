@@ -31,6 +31,7 @@ STUB
 cat > "$WORK/bin/sleep" <<'STUB'
 #!/bin/sh
 echo "sleep $*" >> "$CALLS"
+[ -f "$STATE/stable" ] || echo $(( $(cat "$STATE/gw" 2>/dev/null || echo 1) + 1 )) > "$STATE/gw"
 STUB
 cat > "$WORK/bin/networksetup" <<'STUB'
 #!/bin/sh
@@ -55,9 +56,7 @@ esac
 STUB
 cat > "$WORK/bin/netstat" <<'STUB'
 #!/bin/sh
-n=$(cat "$STATE/netstatcount" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STATE/netstatcount"
-[ -f "$STATE/stable" ] && n=0
-printf 'default            192.0.2.%s         UGScg                 en0\n' "$n"
+printf 'default            192.0.2.%s         UGScg                 en0\n' "$(cat "$STATE/gw" 2>/dev/null || echo 1)"
 STUB
 cat > "$WORK/bin/ifconfig" <<'STUB'
 #!/bin/sh
@@ -206,9 +205,12 @@ STOP_ON_LIST="$WORK/stopped" "$WORK/homelab-dns.sh" timer
 check "stop during service list: no DNS written" lacks "$(calls)" "set "
 
 # watcher: runs the actor at startup, then on route events only, coalescing bursts
+# the settle sleep moves the stub's default gateway (a network change); $STATE/join-on-boot moves it during the boot run
 cat > "$WORK/actor.sh" <<'STUB'
 #!/bin/sh
 echo "actor $1" >> "$CALLS"
+[ "$1" = boot ] && [ -f "$STATE/join-on-boot" ] && echo 9 > "$STATE/gw"
+exit 0
 STUB
 chmod +x "$WORK/actor.sh"
 rm -rf "$STATE" "$CALLS"; mkdir -p "$STATE"
@@ -236,6 +238,14 @@ printf '%s\n' "RTM_IFINFO: a" > "$STATE/events"
 "$WORK/watch.sh"
 check "watch: event without a network change runs nothing" eq "$(calls)" $'actor boot\nsleep 3'
 rm -f "$STATE/stable"
+
+# network comes up while the boot run is still probing: checked again right away, without a route event
+rm -f "$CALLS"; rm -f "$STATE/events"; touch "$STATE/join-on-boot"
+"$WORK/watch.sh"
+check "watch: network change during boot runs change at once" eq "$(calls)" $'actor boot\nsleep 3\nactor change'
+rm -f "$CALLS" "$STATE/join-on-boot"
+"$WORK/watch.sh"
+check "watch: no change during boot, no extra run" eq "$(calls)" "actor boot"
 
 # the priority check runs before the DNS actor, at startup and on a real change
 cat > "$WORK/priority.sh" <<'STUB'

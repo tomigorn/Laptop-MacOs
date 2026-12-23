@@ -28,6 +28,7 @@ Three parts, run by two `LaunchDaemon`s (a third handles [stop and start](#stop-
   changes (Wi-Fi join/leave, VPN up/down, gateway change). It does **not** poll
   and is idle (zero CPU) on a stable network. On each change it debounces, waits
   a few seconds for things to settle, then calls the actor.
+  At startup: snapshot the network, run `boot`, and if the network changed meanwhile (Wi-Fi joined during the ~16 s boot probe), settle and run `change` at once; only then start the monitor. Without that recheck, a join during the boot run was missed until the timer (route events from before the monitor started are lost).
 - **[`homelab-dns.sh`](homelab-dns.sh)** — the actor: probes the homelab DNS for
   a dedicated name (`probe.homelab`) **over TCP, up to 3 times**, and checks it
   returns an exact **sentinel**
