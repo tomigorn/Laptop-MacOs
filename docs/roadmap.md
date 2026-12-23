@@ -25,7 +25,7 @@
 - ❓ Bluetooth battery in the greeting: warning colour? Options: red below 20% ⭐ (low battery stands out) · another threshold · always the same colour (calmer, easy to miss a low device).
 
 ## By hand
-- ✋ homelab-dns reinstall, now (1.0.1): on the Mac, `~/development/private/Laptop-MacOs`: `sudo homelab-dns/install.sh`, then `homelab-dns/homelab-dns.sh --version` shows `homelab-dns 1.0.1`. Why: the installed copy (2026-11-05) misses the stop-flag fix from 2026-11-06.
+- ✋ homelab-dns reinstall, now (1.0.2): on the Mac, `~/development/private/Laptop-MacOs`: `sudo homelab-dns/install.sh`, then `homelab-dns/homelab-dns.sh --version` shows `homelab-dns 1.0.2`. Then reboot at home on Wi-Fi: `/var/log/homelab-dns.log` shows a `change … set->192.168.1.2` line seconds after the `boot` line, not a `timer` line ~5 min later. Why: the installed copy (2026-11-05) misses the stop-flag fix (2026-11-06) and the boot-race fix (2026-12-23).
 - ✋ Before the itet-ifa-comp01 baseline: on the Mac (any folder) `ssh-add` the ETH server key (`~/.ssh/keys/eth/<user>.4la.ethServers`). Why: the key isn't in the agent, so every connect gets `Permission denied (publickey)`.
 - ✋ xxhc 3.2.2 live check: in a new Ghostty tab, `xxhc itet-ifa-comp01` (or root6); the remote greeting must show `Terminal: ghostty 1.4.0`, no tar warnings, no xxh "First time…" lines, and no `timeout` box on exit. Why: the Terminal line fix could only be tested against the Mac's fastfetch, not on Linux.
 - ✋ mac-outdated 1.12.0, next `--install` with an Office update pending: on the Mac, any folder: `mac-outdated --install`; the Microsoft AutoUpdate step shows `updating: …` by name, a live `↻ <app>  N%` row, `✓ <app>` per app, and with Outlook open a yellow `⚠ Microsoft Outlook is open: quit it now…`. Why: needs admin and a real Office update, not run by Claude.
@@ -34,6 +34,7 @@
 - ✋ xxhc root banner live check (3.3.0): in a new Ghostty tab, `xxhc root6`: green "I AM ROOT" banner with a tree above fastfetch; `xxhc itet-ifa-comp01`: none. Why: needs the ETH key in the agent and a real connect.
 
 ## Done
+- ✅ homelab-dns: network change during the boot check gets its own check right away, not after the 5-min timer, 1.0.2 → [specs/archive/homelab-dns-boot-race.md](specs/archive/homelab-dns-boot-race.md)
 - ✅ after-update: read-only check of every tool and setting after a macOS update, settings baseline → [specs/archive/after-update-check.md](specs/archive/after-update-check.md)
 - ✅ window-manager: cross-screen moves on macOS 27.3 (`--move abs` fallback), 1.5.1 → [specs/archive/window-manager-cross-display-fallback.md](specs/archive/window-manager-cross-display-fallback.md)
 - ✅ terminal: xxhc root banner ("I AM ROOT" on root aliases), 3.3.0 → [specs/archive/xxhc-root-banner.md](specs/archive/xxhc-root-banner.md)
