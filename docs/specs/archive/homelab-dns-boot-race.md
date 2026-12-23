@@ -12,7 +12,7 @@ When the network comes up while the watcher's boot check is still running (e.g. 
 - [x] `tests/test-all.sh` passes.
 - [x] `homelab-dns.md` describes the startup order (snapshot, boot, recheck, monitor).
 - [x] VERSION 1.0.1 → 1.0.2, tag `homelab-dns-1.0.2`; `homelab-dns/homelab-dns.sh --version` in the repo shows `1.0.2`.
-- [ ] By hand (owner, needs sudo): `sudo homelab-dns/install.sh`, then `--version` shows `homelab-dns 1.0.2`.
+- [x] By hand (owner, needs sudo): `sudo homelab-dns/install.sh`, then `--version` shows `homelab-dns 1.0.2`.
 - [ ] By hand (owner): reboot at home on Wi-Fi; `/var/log/homelab-dns.log` shows a `change … homelab=reachable … set->192.168.1.2` line within seconds of the `boot` line, not a `timer` line ~5 min later.
 
 ## Untouched
