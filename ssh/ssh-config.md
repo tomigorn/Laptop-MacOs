@@ -25,7 +25,7 @@ Therefore `~/.ssh/config` lists its includes **specific → general**, with the
 ├── config                    the only file ssh opens directly:
 │                             the ordered Include list + Host * defaults
 ├── config.d/
-│   ├── private.config        homelab: fastpi, beefy, tower
+│   ├── private.config        homelab: fastpi, beefy, tower, ai-server
 │   ├── jumphosts.config      every jump host, each with ProxyJump none
 │   ├── exceptions.config     hosts that break their family's rules
 │   ├── aliases.config        short name -> HostName. Nothing else.
@@ -58,11 +58,11 @@ deliberately unchanged.
 │              jdoe.4ea.ethServers       jdoe4ea, S4D admin
 │              jdoe.4la.ethServers       jdoe4la, ITET/TIK admin
 │              sysadmin                  shared local account, legacy TIK boxes
-├── homelab/   fastpi.EthMac  beefy.EthMac  tower
+├── homelab/   fastpi.EthMac  beefy.EthMac  tower.EthMac  ai-server.EthMac
 └── git/       gitHub-Tomigorn  gitLab-ETH
 ```
 
-All nine are ED25519; there are no RSA keys. The three `*.ethServers` keys and
+All ten are ED25519; there are no RSA keys. The three `*.ethServers` keys and
 `sysadmin` are passphrase-protected; the homelab and git keys are not.
 
 Moving or renaming keys is a local-only operation — `authorized_keys` on the

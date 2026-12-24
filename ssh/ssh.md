@@ -35,8 +35,8 @@ The Mac's `~/.ssh/config.d/private.config` then does two things on every connect
    TCP connection while the box boots, instead of giving up after one try.
 
 ```sshconfig
-Match host beefy exec "nc -z -w 2 beefy.homelab 22 2>/dev/null || curl -fsSk -X POST https://beefy-wol.fastpi.homelab/wake"
-Match host tower exec "nc -z -w 2 tower.homelab 22 2>/dev/null || curl -fsSk -X POST https://tower-wol.fastpi.homelab/wake"
+Match originalhost beefy exec "nc -z -w 2 beefy.homelab 22 2>/dev/null || curl -fsSk -X POST -H X-Wake:1 https://beefy-wol.fastpi.homelab/wake"
+Match originalhost tower exec "nc -z -w 2 tower.homelab 22 2>/dev/null || curl -fsSk -X POST -H X-Wake:1 https://tower-wol.fastpi.homelab/wake"
 
 Host beefy
     HostName            beefy.homelab
@@ -49,23 +49,24 @@ Host beefy
 Host tower
     HostName            tower.homelab
     User                root
-    IdentityFile        ~/.ssh/keys/homelab/tower
+    IdentityFile        ~/.ssh/keys/homelab/tower.EthMac
     IdentitiesOnly      yes
     ConnectTimeout      5
-    ConnectionAttempts  30
+    ConnectionAttempts  60
 ```
 
 ## How it works, line by line
 
-- **`Match host beefy exec "…"`** — when the target host is `beefy`, SSH runs the
+- **`Match originalhost beefy exec "…"`** — when you type `ssh beefy`, SSH runs the
   given shell command *during config parsing*, before connecting. The `Match`
   block has **no directives after it**, so it's used purely for the side effect
-  (firing the wake). It must come **before** the `Host beefy` block so it's
-  evaluated as part of resolving `beefy`.
+  (firing the wake). `originalhost` compares the name as typed, so it works on
+  either side of the `Host beefy` block; `host` would stop matching once `HostName`
+  has been read.
 
-  Match criteria are evaluated left to right and short-circuit, so `host beefy`
-  is checked first and the `exec` never runs for any other host. Writing it the
-  other way round (`Match exec … host …`) would run the curl on *every* ssh
+  Match criteria are evaluated left to right and short-circuit, so
+  `originalhost beefy` is checked first and the `exec` never runs for any other host. Writing it the
+  other way round (`Match exec … originalhost …`) would run the curl on *every* ssh
   invocation on the machine.
 
 - **The `nc` guard** — `nc -z -w 2 <host> 22 || curl …` fires the wake **only
@@ -77,7 +78,8 @@ Host tower
   curl round-trip. With it, once the host is up the cost is one fast local TCP
   probe.
 
-- **`curl -fsSk -X POST …/wake`** — fire-and-forget wake request:
+- **`curl -fsSk -X POST -H X-Wake:1 …/wake`** — fire-and-forget wake request:
+  - `-H X-Wake:1` is required: without it the Waker answers 403 and nothing wakes.
   - `-f` fail (exit non-zero) on HTTP errors, `-s` silent, `-S` still show real
     errors, `-k` accept the homelab's self-signed cert.
   - It returns immediately; the Pi sends the packet. If the endpoint is
@@ -94,6 +96,8 @@ Host tower
   5 s, retried up to 30 times → ~2.5 min of patient retrying while the box POSTs
   and brings up `sshd`. The first attempt that succeeds wins; nothing waits the
   full budget once the host is up.
+  `tower` has 60: a powered-off LAN host fails faster than 5 s, so 30 attempts
+  lasted only 1:54, while a cold wake took 2:42 (both measured).
 
 - **`IdentityFile` + `IdentitiesOnly`** — pin each host's own key.
   `IdentitiesOnly yes` stops the agent (which holds 5 keys) from offering all of
@@ -106,6 +110,39 @@ Host tower
   ones. A global default would therefore be appended to every host on the machine
   and burn one auth attempt everywhere, including on `git push`. See
   [ssh-config.md](ssh-config.md).
+
+## ai-server
+
+Same idea as `beefy` and `tower`, with these differences:
+
+| | |
+|---|---|
+| Address | `<ai-server-ip>`, because `ai-server.homelab` does not resolve |
+| Boot time | 4-5 min, hence `ConnectionAttempts 240` |
+| `ai-server-direct` | never wakes it and fails fast while it is off |
+
+```sshconfig
+Match originalhost ai-server exec "nc -z -w 2 <ai-server-ip> 22 2>/dev/null || curl -fsSk -X POST -H X-Wake:1 https://ai-server-wol.fastpi.homelab/wake"
+
+Host ai-server
+    HostName            <ai-server-ip>
+    HostKeyAlias        ai-server
+    User                ai
+    IdentityFile        ~/.ssh/keys/homelab/ai-server.EthMac
+    IdentitiesOnly      yes
+    ConnectTimeout      5
+    ConnectionAttempts  240
+
+Host ai-server-direct
+    HostName            <ai-server-ip>
+    HostKeyAlias        ai-server
+    User                ai
+    IdentityFile        ~/.ssh/keys/homelab/ai-server.EthMac
+    IdentitiesOnly      yes
+    ConnectTimeout      5
+```
+
+- On the LAN a powered-off host fails in 1.4 to 4 s per attempt (measured), so 240 attempts last at least 5.5 min. Over VPN each attempt can take the full 5 s, so a dead host can take over 20 min: stop with Ctrl-C.
 
 ## Known wrinkle: `ConnectionAttempts` and `xxhc`
 
